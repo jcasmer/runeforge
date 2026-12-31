@@ -76,8 +76,9 @@ func Append(runeDir string, e Event) error {
 	if e.Fecha.IsZero() {
 		e.Fecha = time.Now().UTC()
 	}
-	if len(e.Motivo) > maxMotivo {
-		e.Motivo = e.Motivo[:maxMotivo] + "…"
+	// Se recorta por runas: cortar por bytes puede partir una tilde.
+	if r := []rune(e.Motivo); len(r) > maxMotivo {
+		e.Motivo = string(r[:maxMotivo]) + "…"
 	}
 	if err := e.Validate(); err != nil {
 		return err

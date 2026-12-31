@@ -42,6 +42,11 @@ func TestGuardBash(t *testing.T) {
 		{"escribir el registro", `echo '{}' >> .rune/runs/EP-01-H1.jsonl`, "feat/x", "lo escribe rune"},
 		{"leer el registro está permitido", "cat .rune/runs/EP-01-H1.jsonl", "feat/x", ""},
 		{"rune report está permitido", "rune report -dir .rune", "feat/x", ""},
+		{"rune report redirigido al registro", "rune report > .rune/runs/x.jsonl", "feat/x", "lo escribe rune"},
+		{"rune redirigido a stories.json", "rune report -json >> .rune/stories.json", "feat/x", "rune story mark"},
+		{"rune log desde el agente", "rune log corrida -historia EP-01-H1 -execution x.json", "feat/x", "lo usan los workflows"},
+		{"story mark con 2>&1 está permitido", "rune story mark EP-01-H1 -pasa=true -file .rune/stories.json 2>&1", "feat/x", ""},
+		{"redirección a otro archivo está permitida", "rune report -dir .rune > reporte.md", "feat/x", ""},
 		{"commit en main está permitido", "git commit -m 'chore: base'", "main", ""},
 		{"otros comandos", "go test ./...", "main", ""},
 	}

@@ -43,7 +43,7 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - El PR solo contiene lo que pide su issue; lo demás va en otro issue.
 - El encabezado de una épica usa YAML plano: `clave: valor`, `clave: [a, b]` o una lista con `- elemento`. Lo demás se rechaza.
 - `stories.json` no acepta campos fuera del esquema. `pasa` e `intentos` solo cambian con `rune story mark`, nunca editando el archivo.
-- El registro de `.rune/runs/` lo escribe `rune` (story mark, hooks, workflows), un archivo por historia y con esquema estricto. Ningún agente lo edita: `guard-edit` y `guard-bash` lo bloquean.
+- El registro de `.rune/runs/` lo escribe `rune` (story mark, hooks, workflows), un archivo por historia y con esquema estricto. Ningún agente lo edita: `guard-edit` y `guard-bash` lo bloquean, también las redirecciones de `rune` hacia él y `rune log`, que solo usan los workflows.
 - Cada proyecto declara sus comandos y herramientas en `.rune/project.yaml`; ningún rol tiene comandos de un lenguaje escritos a mano.
 - Rol y skill no son lo mismo: el rol (subagente) dice quién trabaja; la skill, con qué conocimiento. Una épica solo asigna skills de conocimiento.
 - Las skills de flujo llevan `disable-model-invocation: true`: solo corren cuando una persona las llama.
