@@ -1013,23 +1013,84 @@ func TestMarkdownRenderer(t *testing.T) {
 	}
 }
 
+// quasarVisibility son las clases que Quasar reserva para mostrar u ocultar
+// según el ancho de pantalla. Con class="md" el documento a aprobar
+// desaparecía en pantallas grandes.
+var quasarVisibility = map[string]bool{}
+
+func init() {
+	for _, c := range strings.Fields("xs sm md lg xl lt-sm lt-md lt-lg lt-xl gt-xs gt-sm gt-md gt-lg") {
+		quasarVisibility[c] = true
+	}
+}
+
+var (
+	staticClass  = regexp.MustCompile(`(?:^|[^:\w-])class="([^"]*)"`)
+	dynamicClass = regexp.MustCompile(`:class="([^"]*)"`)
+	quoted       = regexp.MustCompile(`'([^']*)'`)
+	objectKey    = regexp.MustCompile(`(?:[{,]\s*)(?:'([^']+)'|([\w-]+))\s*:`)
+)
+
+// reservedClasses devuelve las clases reservadas por Quasar que usa el HTML
+// de una plantilla, en class="..." y en :class="...". De :class revisa los
+// textos entre comillas y las claves de los objetos; el valor de una
+// variable no se conoce sin correr la vista.
+func reservedClasses(html string) []string {
+	var found []string
+	seen := map[string]bool{}
+	check := func(list string) {
+		for _, c := range strings.Fields(list) {
+			if quasarVisibility[c] && !seen[c] {
+				seen[c] = true
+				found = append(found, c)
+			}
+		}
+	}
+	for _, m := range staticClass.FindAllStringSubmatch(html, -1) {
+		check(m[1])
+	}
+	for _, m := range dynamicClass.FindAllStringSubmatch(html, -1) {
+		for _, q := range quoted.FindAllStringSubmatch(m[1], -1) {
+			check(q[1])
+		}
+		for _, k := range objectKey.FindAllStringSubmatch(m[1], -1) {
+			check(k[1] + " " + k[2])
+		}
+	}
+	return found
+}
+
+func TestReservedClasses(t *testing.T) {
+	for html, want := range map[string]string{
+		`<a class="doc-md md-code">`:               "",
+		`<a class="btn md">`:                       "md",
+		`<a :class="{ md: open, done: x }">`:       "md",
+		`<a :class="{ 'gt-sm': wide }">`:           "gt-sm",
+		`<a :class="'s-' + stage">`:                "",
+		`<a :class="open ? 'xl' : 'card'">`:        "xl",
+		`<a class="card" :class="{ primary: x }">`: "",
+	} {
+		if got := strings.Join(reservedClasses(html), ","); got != want {
+			t.Errorf("%s: %q, se esperaba %q", html, got, want)
+		}
+	}
+}
+
 // TestNoQuasarVisibilityClasses evita usar como clase propia los nombres que
-// Quasar reserva para mostrar u ocultar según el ancho de pantalla: con
-// class="md" el documento desaparecía en pantallas grandes.
+// Quasar reserva para la visibilidad por pantalla.
 func TestNoQuasarVisibilityClasses(t *testing.T) {
-	reserved := regexp.MustCompile(`(?:^|\s)(xs|sm|md|lg|xl|lt-sm|lt-md|lt-lg|lt-xl|gt-xs|gt-sm|gt-md|gt-lg)(?:\s|$)`)
-	attr := regexp.MustCompile(`class="([^"]*)"`)
 	app, err := fs.ReadFile(Web(), "app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range attr.FindAllStringSubmatch(string(app), -1) {
-		if r := reserved.FindStringSubmatch(m[1]); r != nil {
-			t.Errorf("class=%q usa %q, que Quasar reserva para la visibilidad por pantalla", m[1], r[1])
-		}
+	if found := reservedClasses(string(app)); len(found) > 0 {
+		t.Errorf("app.js usa %v, que Quasar reserva para la visibilidad por pantalla", found)
 	}
-	css, _ := fs.ReadFile(Web(), "studio.css")
-	if regexp.MustCompile(`\.(xs|sm|md|lg|xl)[\s,:{>.]`).Match(css) {
-		t.Error("studio.css define una clase que Quasar reserva para la visibilidad por pantalla")
+	css, err := fs.ReadFile(Web(), "studio.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := regexp.MustCompile(`\.(xs|sm|md|lg|xl|(?:lt|gt)-(?:xs|sm|md|lg|xl))[\s,:{>.\[]`).FindString(string(css)); m != "" {
+		t.Errorf("studio.css define %q, que Quasar reserva para la visibilidad por pantalla", m)
 	}
 }
