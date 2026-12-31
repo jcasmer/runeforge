@@ -55,7 +55,7 @@ func IsWorkflowSkill(skillMD []byte) (bool, error) {
 
 // HookNames es el catálogo de hooks de Runeforge: los nombres que acepta
 // `rune hook` y el campo hooks de una épica.
-var HookNames = []string{"guard-bash", "guard-edit", "format"}
+var HookNames = []string{"guard-bash", "guard-edit", "format", "gate"}
 
 // ValidateDir valida una carpeta .rune: sus épicas, su project.yaml y su
 // stories.json, si existen. Devuelve todos los problemas encontrados.

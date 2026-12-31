@@ -12,13 +12,14 @@ type Project struct {
 	Test            string   // comando de pruebas; obligatorio
 	Lint            string   // comando de lint; opcional
 	Format          string   // comando de formato; opcional, {archivo} se reemplaza por la ruta
+	Coverage        string   // comando de cobertura; opcional, su código de salida decide
 	Herramientas    []string // ejecutables que deben estar instalados
 	Pruebas         []string // patrones de los archivos de prueba
 	RamasProtegidas []string // ramas donde nadie hace push directo
 }
 
 var projectKeys = map[string]bool{
-	"test": true, "lint": true, "format": true,
+	"test": true, "lint": true, "format": true, "coverage": true,
 	"herramientas": true, "pruebas": true, "ramas_protegidas": true,
 }
 
@@ -70,6 +71,7 @@ func ParseProject(data []byte) (Project, []error) {
 	p.Test = scalar("test", true)
 	p.Lint = scalar("lint", false)
 	p.Format = scalar("format", false)
+	p.Coverage = scalar("coverage", false)
 	p.Herramientas = list("herramientas")
 	p.Pruebas = list("pruebas")
 	p.RamasProtegidas = list("ramas_protegidas")

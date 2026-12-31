@@ -15,7 +15,7 @@ Eres el desarrollador. Implementas la historia hasta que sus pruebas pasen.
 ## Qué haces
 1. Implementa el mínimo que hace pasar las pruebas, respetando `.rune/architecture.md`.
 2. Ejecuta las pruebas del proyecto con el comando `test` de `.rune/project.yaml`.
-3. Repite hasta que pasen.
+3. Repite hasta que pasen. Al terminar, el hook `gate` corre `test`, `lint` y `coverage` de `project.yaml`; si alguno falla, no te deja cerrar y te muestra la salida.
 
 ## Reglas
 - No modifiques ni borres las pruebas de QA (el hook `guard-edit` lo bloquea). Si crees que una prueba está mal, detente y explica por qué; no la cambies.

@@ -76,7 +76,7 @@ func TestGuardEdit(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			checkDecision(t, GuardEdit(tt.file, tt.root, tt.proj, tt.agent), tt.block)
+			checkDecision(t, GuardEdit(tt.file, "", tt.root, tt.proj, tt.agent), tt.block)
 		})
 	}
 }

@@ -20,7 +20,7 @@ Plantilla de revisión: `${CLAUDE_PLUGIN_ROOT}/templates/review.md`
 2. **Commit de las pruebas.** Haz un commit solo con lo que escribió QA: `test: pruebas de <id>`. Anota su hash: es la base para comprobar que nadie modifica esas pruebas después. Solo se hace en el primer intento; en los reintentos se usa el mismo commit.
 3. **Implementación.** Subagente `desarrollador`: implementa hasta que las pruebas pasen, sin modificarlas. Pásale las skills de la épica.
 4. **Pruebas intactas.** Ejecuta `git diff --name-only <hash de QA> -- <archivos de QA>` (incluidos los cambios sin commit). Los archivos de QA son los que coinciden con los patrones `pruebas` de `project.yaml`. Si alguno cambió, la historia falla en este intento: el desarrollador no puede modificar las pruebas.
-5. **Verificación.** Ejecuta tú el comando `test` de `.rune/project.yaml` (y `lint`, si existe). No delegues este paso: el resultado tiene que salir del código de salida del comando, no de un agente.
+5. **Verificación.** Ejecuta tú los comandos `test`, `lint` y `coverage` de `.rune/project.yaml` (los dos últimos, si existen). No delegues este paso: el resultado tiene que salir del código de salida del comando, no de un agente.
 6. **Revisión.** Subagente `tech-lead`: revisa el diff contra la rama base. Pásale el hash del commit de QA. Guarda su veredicto en `.rune/reviews/<id>.md`.
 
 ## Resultado

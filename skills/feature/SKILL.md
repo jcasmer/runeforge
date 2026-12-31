@@ -26,7 +26,7 @@ Delega cada paso en su subagente de Runeforge y pásale la ruta de su plantilla.
 4. **Arquitectura.** Subagente `arquitecto`: escribe `.rune/architecture.md`. Pásale el nombre, la descripción y la ruta de cada skill del catálogo, para que lea completas las que aplican al stack que elija.
 5. **Aprobación de la arquitectura.** Igual que el paso 3, con la decisión, los componentes y los riesgos.
 6. **Épicas e historias.** Subagente `planificador`: escribe `.rune/epics/` y `.rune/stories.json`. Pásale el nombre y la descripción de cada skill del catálogo.
-7. **Configuración del proyecto.** Si no existe `.rune/project.yaml`, créalo con `rune init` y ajústalo con los comandos de la arquitectura aprobada: `test`, `lint`, `format`, las `herramientas` que necesita y los patrones de `pruebas`. Muéstraselo al usuario antes de seguir.
+7. **Configuración del proyecto.** Si no existe `.rune/project.yaml`, créalo con `rune init` y ajústalo con los comandos de la arquitectura aprobada: `test`, `lint`, `coverage` (con el mínimo que defina la arquitectura), `format`, las `herramientas` que necesita y los patrones de `pruebas`. Muéstraselo al usuario antes de seguir.
 8. **Validación.** Ejecuta `rune validate -dir .rune -skills "${CLAUDE_PLUGIN_ROOT}/skills"`. Si hay problemas, devuélveselos al planificador (o corrige `project.yaml`) y repite una vez.
 9. **Preparación del repositorio.** Pide permiso al usuario y entonces:
    - Si el directorio no es un repo git, ejecuta `git init`.
