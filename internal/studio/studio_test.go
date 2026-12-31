@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jcasmer/runeforge/internal/human"
 	"github.com/jcasmer/runeforge/internal/spec"
 )
 
@@ -701,5 +702,75 @@ func TestDecideOnRemoteOnlyBranch(t *testing.T) {
 	}
 	if out, _ := git(root, "show", "feat/ep-01-h1:.rune/stories.json"); !strings.Contains(out, `"estado": "replanear"`) {
 		t.Fatalf("se crea la rama local desde origin con la decisión:\n%s", out)
+	}
+}
+
+func TestServerRestore(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, ".rune", "stories.json"), storiesMain)
+	var got []string
+	h := Server{
+		Build:   func() (State, error) { return Build(Options{Root: root, Git: fakeGit("main", nil, nil)}) },
+		Files:   Web(),
+		RuneDir: filepath.Join(root, ".rune"),
+		Token:   "secreto",
+		Who:     func() string { return "Juan" },
+		Restore: func(id, nombre, motivo, por string) (string, error) {
+			got = []string{id, nombre, motivo, por}
+			if nombre == "no-existe" {
+				return "", errors.New("la historia EP-01-H1 no tiene el checkpoint")
+			}
+			return "EP-01-H1: guardado", nil
+		},
+	}.Handler()
+	rec := post(h, "/api/restore", `{"id":"EP-01-H1","nombre":"pruebas","motivo":"mal camino"}`)
+	if rec.Code != 200 || strings.Join(got, "|") != "EP-01-H1|pruebas|mal camino|Juan" {
+		t.Fatalf("%d %s %v", rec.Code, rec.Body.String(), got)
+	}
+	rec = post(h, "/api/restore", `{"id":"EP-01-H1","nombre":"no-existe","motivo":"m"}`)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "no tiene el checkpoint") {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+
+	sinRestore, _ := writeServer(t)
+	rec = post(sinRestore, "/api/restore", `{"id":"EP-01-H1","nombre":"pruebas","motivo":"m"}`)
+	if rec.Code != 501 {
+		t.Fatalf("sin Restore configurado, la acción no existe: %d", rec.Code)
+	}
+}
+
+func TestRestoreOnStoryBranch(t *testing.T) {
+	root, git := gitRepo(t)
+	if _, err := git(root, "checkout", "-q", "feat/ep-01-h1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := human.Checkpoint(root, human.Git(git), "EP-01-H1", "pruebas"); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(root, "extra.go"), "package x")
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-qm", "intento"}, {"checkout", "-q", "main"}} {
+		if out, err := git(root, args...); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	msg, err := RestoreOnStoryBranch(Options{Root: root, Git: git}, "EP-01-H1", "pruebas", "mal camino", "Juan")
+	if err != nil || !strings.Contains(msg, "commit en feat/ep-01-h1") {
+		t.Fatalf("%q %v", msg, err)
+	}
+	if files, _ := git(root, "ls-tree", "-r", "--name-only", "feat/ep-01-h1"); strings.Contains(files, "extra.go") {
+		t.Fatalf("la rama vuelve al checkpoint:\n%s", files)
+	}
+}
+
+func TestServerRestoreBadBody(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, ".rune", "stories.json"), storiesMain)
+	h := Server{
+		Build: func() (State, error) { return Build(Options{Root: root, Git: fakeGit("main", nil, nil)}) }, Files: Web(),
+		RuneDir: filepath.Join(root, ".rune"), Token: "secreto",
+		Restore: func(string, string, string, string) (string, error) { return "", nil },
+	}.Handler()
+	if rec := post(h, "/api/restore", `{"id":"EP-01-H1","otro":1}`); rec.Code != 400 {
+		t.Fatalf("cuerpo con campos desconocidos: %d", rec.Code)
 	}
 }

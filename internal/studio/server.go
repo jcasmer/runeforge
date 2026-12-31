@@ -46,6 +46,8 @@ type Server struct {
 	// Decide aplica una decisión sobre una historia. Sin él, se escribe en
 	// RuneDir. rune ui usa DecideOnStoryBranch.
 	Decide func(id, decision, motivo, por string) (string, error)
+	// Restore vuelve una historia a un checkpoint. Sin él, no se ofrece.
+	Restore func(id, nombre, motivo, por string) (string, error)
 }
 
 // NewToken genera el secreto de una sesión del panel.
@@ -65,6 +67,7 @@ func (s Server) Handler() http.Handler {
 	mux.HandleFunc("/api/doc", s.doc)
 	mux.HandleFunc("/api/approve", s.approve)
 	mux.HandleFunc("/api/decide", s.decide)
+	mux.HandleFunc("/api/restore", s.restore)
 	mux.Handle("/", http.FileServer(http.FS(s.Files)))
 	return localOnly(mux)
 }
@@ -212,6 +215,31 @@ func (s Server) decide(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	msg, err := decide(req.ID, req.Decision, req.Motivo, s.who())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"mensaje": msg})
+}
+
+func (s Server) restore(w http.ResponseWriter, r *http.Request) {
+	if !s.allowWrite(w, r) {
+		return
+	}
+	if s.Restore == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "este panel no puede volver a checkpoints"})
+		return
+	}
+	var req struct {
+		ID     string `json:"id"`
+		Nombre string `json:"nombre"`
+		Motivo string `json:"motivo"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	msg, err := s.Restore(req.ID, req.Nombre, req.Motivo, s.who())
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return

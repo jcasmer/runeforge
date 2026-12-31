@@ -198,3 +198,11 @@ func TestParseApprovalsRejects(t *testing.T) {
 		})
 	}
 }
+
+func TestValidStoryID(t *testing.T) {
+	for id, want := range map[string]bool{"EP-01-H1": true, "EP-123-H45": true, "EP-1-H1": false, "../EP-01-H1": false, "ep-01-h1": false, "EP-01-H1/..": false} {
+		if got := ValidStoryID(id); got != want {
+			t.Errorf("ValidStoryID(%q) = %t", id, got)
+		}
+	}
+}

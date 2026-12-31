@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -21,11 +22,13 @@ import (
 
 // Tipos de evento.
 const (
-	TipoIntento  = "intento"  // rune story mark
-	TipoBloqueo  = "bloqueo"  // un hook bloqueó una acción
-	TipoGate     = "gate"     // gate no dejó terminar al desarrollador
-	TipoCorrida  = "corrida"  // una corrida del agente, con costo y duración
-	TipoDecision = "decision" // una persona decidió sobre la historia
+	TipoIntento      = "intento"      // rune story mark
+	TipoBloqueo      = "bloqueo"      // un hook bloqueó una acción
+	TipoGate         = "gate"         // gate no dejó terminar al desarrollador
+	TipoCorrida      = "corrida"      // una corrida del agente, con costo y duración
+	TipoDecision     = "decision"     // una persona decidió sobre la historia
+	TipoCheckpoint   = "checkpoint"   // un punto al que se puede volver
+	TipoRestauracion = "restauracion" // una persona volvió a un checkpoint
 )
 
 // General es el archivo de los eventos que no son de una historia.
@@ -48,9 +51,20 @@ type Event struct {
 	Turnos     int       `json:"turnos,omitempty"`
 	Decision   string    `json:"decision,omitempty"`
 	Por        string    `json:"por,omitempty"`
+	Nombre     string    `json:"nombre,omitempty"` // nombre del checkpoint
+	Commit     string    `json:"commit,omitempty"` // commit del checkpoint
 }
 
-var tipos = map[string]bool{TipoIntento: true, TipoBloqueo: true, TipoGate: true, TipoCorrida: true, TipoDecision: true}
+var tipos = map[string]bool{TipoIntento: true, TipoBloqueo: true, TipoGate: true, TipoCorrida: true, TipoDecision: true, TipoCheckpoint: true, TipoRestauracion: true}
+
+var (
+	checkpointName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	commitSHA      = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
+// ValidCheckpointName dice si nombre sirve para un checkpoint: minúsculas,
+// números y guiones, como pruebas o intento-2.
+func ValidCheckpointName(nombre string) bool { return checkpointName.MatchString(nombre) }
 
 // Validate revisa que el evento tenga lo que su tipo exige.
 func (e Event) Validate() error {
@@ -65,6 +79,10 @@ func (e Event) Validate() error {
 		return errors.New("un bloqueo necesita el hook")
 	case e.Tipo == TipoDecision && (e.Decision == "" || e.Motivo == "" || e.Por == ""):
 		return errors.New("una decisión necesita la decisión, el motivo y quién la tomó")
+	case (e.Tipo == TipoCheckpoint || e.Tipo == TipoRestauracion) && (!checkpointName.MatchString(e.Nombre) || !commitSHA.MatchString(e.Commit)):
+		return errors.New("un checkpoint necesita un nombre válido y el commit completo")
+	case e.Tipo == TipoRestauracion && (e.Motivo == "" || e.Por == ""):
+		return errors.New("volver a un checkpoint necesita el motivo y quién lo hizo")
 	case e.CostoUSD < 0 || e.DuracionMS < 0 || e.Turnos < 0:
 		return errors.New("costo, duración y turnos no pueden ser negativos")
 	}

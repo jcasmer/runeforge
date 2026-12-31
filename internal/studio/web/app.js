@@ -44,6 +44,9 @@
     pr: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2"/>',
     ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>',
     rune: '<path d="M8 3v18M8 7l8-4M8 12l8 5M16 3v4M16 17v4"/>',
+    flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
   };
   const svg = (name, size = 16) =>
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
@@ -84,6 +87,7 @@
       const busy = ref(false);
       const review = ref(null); // { etapa, titulo, texto, nota, error }
       const deciding = ref(null); // { id, decision, motivo, error }
+      const restoring = ref(null); // { id, nombre, motivo, error }
       const now = ref(Date.now());
       let source = null, clock = null, retry = null;
 
@@ -185,8 +189,36 @@
         }
       };
 
+      const startRestore = (id, nombre) => {
+        restoring.value = { id, nombre, motivo: "", error: "" };
+        Vue.nextTick(() => { const el = document.getElementById("motivo-cp"); if (el) el.focus(); });
+      };
+      const restore = async () => {
+        if (!restoring.value.motivo.trim()) { restoring.value.error = "Escribe el motivo: queda en el registro de la historia."; return; }
+        busy.value = true;
+        try {
+          const data = await post("api/restore", { id: restoring.value.id, nombre: restoring.value.nombre, motivo: restoring.value.motivo });
+          restoring.value = null;
+          notify(data.mensaje);
+        } catch (e) {
+          restoring.value.error = e.message;
+        } finally {
+          busy.value = false;
+        }
+      };
+      const nextCommand = (h) => {
+        if (h.pasa || h.estado || h.intentos >= h.tope) return "";
+        return `/rune:historia ${h.id}`;
+      };
+      const copied = ref("");
+      const copy = async (text) => {
+        try { await navigator.clipboard.writeText(text); copied.value = text; setTimeout(() => (copied.value = ""), 2000); }
+        catch (e) { notify("No se pudo copiar: selecciona el texto a mano.", "bad"); }
+      };
+
       const onKey = (e) => {
         if (e.key === "Escape") {
+          if (restoring.value) { restoring.value = null; return; }
           if (review.value) { review.value = null; return; }
           if (deciding.value) { deciding.value = null; return; }
           selectedId.value = "";
@@ -254,6 +286,10 @@
             return { icon: "alert", tone: "bad", title: HOOKS.gate, reason: e.motivo };
           case "decision":
             return { icon: "check", tone: "", title: `${e.por} decidió: ${(DECISIONS[e.decision] || { label: e.decision }).label.toLowerCase()}`, reason: e.motivo };
+          case "checkpoint":
+            return { icon: "flag", tone: "cp", title: `Checkpoint ${e.nombre}`, reason: e.commit.slice(0, 12), checkpoint: e.nombre };
+          case "restauracion":
+            return { icon: "undo", tone: "", title: `${e.por} volvió a ${e.nombre}`, reason: e.motivo };
           case "corrida":
             return {
               icon: "bolt", tone: "run", title: "Corrida del agente",
@@ -271,7 +307,8 @@
       return {
         state, error, live, view, query, epic, selectedId, selected, now, dark,
         columns, totals, maxCost, toggleTheme, epicTitle, blocks, stageOf,
-        toast, busy, review, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS, eventView, meter,
+        toast, busy, review, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS,
+        restoring, startRestore, restore, nextCommand, copy, copied, eventView, meter,
         svg, money, duration, when, ago, STAGES,
       };
     },
@@ -470,6 +507,12 @@
           <div class="fact"><b class="num">{{ money(selected.resumen.costo_usd) }}</b><span>Costo</span></div>
         </div>
 
+        <div class="section" v-if="nextCommand(selected)">
+          <h3>Cómo seguir</h3>
+          <p class="decision-help" style="margin-bottom:8px">{{ selected.intentos ? 'Retoma donde quedó: si QA ya escribió las pruebas, empieza en la implementación.' : 'Arranca la historia en Claude Code.' }}</p>
+          <div class="cmd"><code>{{ nextCommand(selected) }}</code><button class="btn icon ghost" @click="copy(nextCommand(selected))" :aria-label="'Copiar ' + nextCommand(selected)" v-html="svg(copied === nextCommand(selected) ? 'check' : 'copy', 15)"></button></div>
+        </div>
+
         <div class="section" v-if="selected.rama || selected.pr" style="display:flex;gap:8px;flex-wrap:wrap">
           <span v-if="selected.rama" class="tag"><span v-html="svg('branch', 12)"></span><span class="id">{{ selected.rama }}</span></span>
           <a v-if="selected.pr" class="btn" :href="selected.pr.url" target="_blank" rel="noopener noreferrer"><span v-html="svg('pr')"></span>PR #{{ selected.pr.number }}<span v-html="svg('ext', 14)"></span></a>
@@ -492,6 +535,19 @@
                 <div class="tl-title">{{ eventView(e).title }}</div>
                 <div class="tl-meta">{{ when(e.fecha) }}</div>
                 <div v-if="eventView(e).reason" class="tl-reason">{{ eventView(e).reason }}</div>
+                <template v-if="eventView(e).checkpoint && state.token">
+                  <button v-if="!restoring || restoring.nombre !== e.nombre || restoring.id !== selected.id" class="btn tl-btn" @click="startRestore(selected.id, e.nombre)"><span v-html="svg('undo', 14)"></span>Volver aquí</button>
+                  <form v-else class="decision-form restore-form" @submit.prevent="restore">
+                    <p class="decision-help">Deja los archivos como estaban en {{ e.nombre }} con un commit nuevo. El registro y los intentos usados se conservan.</p>
+                    <label class="field-label" for="motivo-cp">Motivo</label>
+                    <textarea id="motivo-cp" v-model="restoring.motivo" rows="2" class="field" placeholder="Por qué conviene volver a este punto"></textarea>
+                    <div v-if="restoring.error" class="field-error" role="alert">{{ restoring.error }}</div>
+                    <div class="decision-actions">
+                      <button type="submit" class="btn primary" :disabled="busy">Volver a {{ e.nombre }}</button>
+                      <button type="button" class="btn ghost" @click="restoring = null">Cancelar</button>
+                    </div>
+                  </form>
+                </template>
               </div>
             </li>
           </ol>

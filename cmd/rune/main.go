@@ -35,6 +35,10 @@ Comandos:
   story id -issue|-branch    saca el id de la historia de un issue o de una rama
   story decide <id> <decisión> -motivo "…"
                              decide sobre una historia: otro-intento, replanear, descartar, reactivar
+  checkpoint <id> <nombre>   guarda el commit actual como punto al que se puede volver
+  checkpoint list <id>       lista los checkpoints de una historia
+  checkpoint restore <id> <nombre> -motivo "…"
+                             vuelve la historia a un checkpoint con un commit nuevo
   approve <prd|arquitectura> aprueba la versión actual del documento
   approval status <etapa>    0 aprobada, 1 falta, 3 venció porque el documento cambió
   cover -min <N> <perfil>    falla si la cobertura de un perfil de Go queda bajo N
@@ -72,6 +76,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cover(args[1:], stdout, stderr)
 	case "review":
 		return review(args[1:], stdout, stderr)
+	case "checkpoint":
+		return checkpointCmd(args[1:], stdout, stderr)
 	case "approve":
 		return approveCmd(args[1:], stdout, stderr)
 	case "approval":
@@ -518,6 +524,9 @@ func newUIServer(addr, root string) (*http.Server, error) {
 		Decide: func(id, decision, motivo, por string) (string, error) {
 			return studio.DecideOnStoryBranch(opts, id, decision, motivo, por)
 		},
+		Restore: func(id, nombre, motivo, por string) (string, error) {
+			return studio.RestoreOnStoryBranch(opts, id, nombre, motivo, por)
+		},
 	}.Handler()
 	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}, nil
 }
@@ -548,24 +557,83 @@ func storyDecide(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	runeDir := filepath.Dir(*file)
+	root := filepath.Dir(runeDir)
 	who := *por
 	if who == "" {
-		who = human.Who(filepath.Dir(runeDir))
+		who = human.Who(root)
 	}
-	s, err := human.Decide(runeDir, id, decision, *motivo, who)
+	// Como en Studio: la decisión queda en la rama de la historia.
+	msg, err := human.DecideOnBranch(root, human.Git(runCmd("git")), id, decision, *motivo, who)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	_, _ = fmt.Fprintf(stdout, "%s: %s (intentos %d de %d%s)\n", s.ID, decision, s.Intentos, s.Tope(), estadoTexto(s.Estado))
+	_, _ = fmt.Fprintf(stdout, "%s (%s)\n", msg, decision)
 	return 0
 }
 
-func estadoTexto(estado string) string {
-	if estado == "" {
-		return ""
+func checkpointCmd(args []string, stdout, stderr io.Writer) int {
+	const usage = "Uso: rune checkpoint <id> <nombre> | rune checkpoint list <id> | rune checkpoint restore <id> <nombre> -motivo \"…\"  [-root .]\n"
+	if len(args) < 2 {
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
 	}
-	return ", " + estado
+	fs := flag.NewFlagSet("checkpoint", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	root := fs.String("root", ".", "raíz del proyecto")
+	motivo := fs.String("motivo", "", "por qué se vuelve al checkpoint (restore)")
+	por := fs.String("por", "", "quién vuelve (restore; por defecto, user.name de git)")
+	git := human.Git(runCmd("git"))
+
+	switch args[0] {
+	case "list":
+		if err := fs.Parse(args[2:]); err != nil {
+			return 2
+		}
+		cps, err := human.CheckpointsOnBranch(*root, git, args[1])
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if len(cps) == 0 {
+			_, _ = fmt.Fprintf(stdout, "%s no tiene checkpoints todavía\n", args[1])
+			return 0
+		}
+		for _, c := range cps {
+			_, _ = fmt.Fprintf(stdout, "%-14s %s  %s\n", c.Nombre, c.Commit[:12], c.Fecha.Local().Format("2006-01-02 15:04"))
+		}
+		return 0
+	case "restore":
+		if len(args) < 3 {
+			_, _ = fmt.Fprint(stderr, usage)
+			return 2
+		}
+		if err := fs.Parse(args[3:]); err != nil {
+			return 2
+		}
+		who := *por
+		if who == "" {
+			who = human.Who(*root)
+		}
+		msg, err := human.Restore(*root, git, args[1], args[2], *motivo, who)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		_, _ = fmt.Fprintln(stdout, msg)
+		return 0
+	default:
+		if err := fs.Parse(args[2:]); err != nil {
+			return 2
+		}
+		e, err := human.Checkpoint(*root, git, args[0], args[1])
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "%s: checkpoint %s en %s\n", e.Historia, e.Nombre, e.Commit[:12])
+		return 0
+	}
 }
 
 func approveCmd(args []string, stdout, stderr io.Writer) int {

@@ -44,6 +44,8 @@ func TestGuardBash(t *testing.T) {
 		{"rune report está permitido", "rune report -dir .rune", "feat/x", ""},
 		{"el agente no aprueba", "rune approve prd -nota ok", "feat/x", "aprobar es de una persona"},
 		{"el agente no aprueba con ruta", "./rune approve arquitectura", "feat/x", "aprobar es de una persona"},
+		{"el agente no vuelve a un checkpoint", "rune checkpoint restore EP-01-H1 pruebas -motivo x", "feat/x", "decisión de una persona"},
+		{"el agente sí marca checkpoints", "rune checkpoint EP-01-H1 intento-2", "feat/x", ""},
 		{"el agente no decide", "rune story decide EP-01-H1 otro-intento -motivo x", "feat/x", "decidir sobre una historia es de una persona"},
 		{"leer el estado de la aprobación está permitido", "rune approval status prd", "feat/x", ""},
 		{"escribir approvals.json", `echo '{}' > .rune/approvals.json`, "feat/x", "solo cambia con `rune approve`"},
