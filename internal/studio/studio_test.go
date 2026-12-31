@@ -987,3 +987,27 @@ func TestAppManifest(t *testing.T) {
 		}
 	}
 }
+
+// TestMarkdownRenderer corre los casos de testdata/markdown_test.js con node
+// sobre el markdown.js embebido. Sin node se omite; en el CI siempre está.
+func TestMarkdownRenderer(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("el CI necesita node para probar markdown.js")
+		}
+		t.Skip("sin node")
+	}
+	src, err := fs.ReadFile(Web(), "markdown.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "markdown.js")
+	if err := os.WriteFile(file, src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, filepath.Join("testdata", "markdown_test.js"), file).CombinedOutput()
+	if err != nil {
+		t.Fatalf("markdown.js: %v\n%s", err, out)
+	}
+}

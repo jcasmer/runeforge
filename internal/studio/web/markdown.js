@@ -16,21 +16,31 @@
     return /^(https?:\/\/|mailto:)/i.test(u) ? u : "";
   }
 
+  // Marcadores internos para apartar el código y los enlaces mientras se da
+  // formato. El texto de entrada se limpia de ellos antes de empezar.
+  const CODE = "\u0000", LINK = "\u0001";
+  const clean = (t) => String(t ?? "").replace(/[\u0000\u0001]/g, "");
+
   // inline da formato dentro de una línea: `código`, **negrita**, *cursiva*,
   // ~~tachado~~ y [enlaces](https://...). Recibe texto sin escapar.
   function inline(text) {
-    const codes = [];
+    return format(clean(text), []);
+  }
+
+  // format comparte codes con las etiquetas de los enlaces, que pueden traer
+  // código ya apartado.
+  function format(text, codes) {
     // El código se aparta primero para que nada adentro tome formato.
-    let s = String(text ?? "").replace(/`([^`\n]+)`/g, (_, c) => {
+    let s = text.replace(/`([^`\n]+)`/g, (_, c) => {
       codes.push(c);
-      return "\u0000" + (codes.length - 1) + "\u0000";
+      return CODE + (codes.length - 1) + CODE;
     });
     const links = [];
     s = s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (m, label, url) => {
       const href = safeURL(url);
       if (!href) return m;
       links.push({ label, href });
-      return "\u0001" + (links.length - 1) + "\u0001";
+      return LINK + (links.length - 1) + LINK;
     });
     s = escape(s)
       .replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>")
@@ -40,9 +50,10 @@
       .replace(/~~([^~\n]+?)~~/g, "<del>$1</del>");
     s = s.replace(/\u0001(\d+)\u0001/g, (_, i) => {
       const l = links[+i];
-      return `<a href="${escape(l.href)}" target="_blank" rel="noopener noreferrer">${inline(l.label)}</a>`;
+      if (!l) return "";
+      return `<a href="${escape(l.href)}" target="_blank" rel="noopener noreferrer">${format(l.label, codes)}</a>`;
     });
-    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${escape(codes[+i])}</code>`);
+    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => (codes[+i] === undefined ? "" : `<code>${escape(codes[+i])}</code>`));
   }
 
   const isTableSep = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
@@ -80,7 +91,7 @@
 
   // block convierte un documento completo en HTML.
   function block(src) {
-    const lines = String(src ?? "").replace(/\r\n?/g, "\n").split("\n");
+    const lines = clean(src).replace(/\r\n?/g, "\n").split("\n");
     let html = "";
     let i = 0;
     while (i < lines.length) {
@@ -154,5 +165,15 @@
     return html;
   }
 
-  window.RuneMarkdown = { block, inline, escape };
+  // Si algo falla al dar formato, se muestra el texto escapado: el panel no
+  // se rompe y nunca cae a HTML sin escapar.
+  const safe = (fn) => (t) => {
+    try {
+      return fn(t);
+    } catch (e) {
+      return escape(String(t ?? ""));
+    }
+  };
+
+  window.RuneMarkdown = { block: safe(block), inline: safe(inline), escape };
 })();
