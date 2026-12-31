@@ -16,16 +16,17 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 | `hooks/` | `hooks.json`: conecta los eventos de Claude Code con `rune hook` |
 | `internal/hook/` | Los hooks `guard-bash`, `guard-edit`, `format` y `gate` |
 | `templates/` | Plantillas de contexto, PRD, arquitectura, épica, revisión, historias, `project.yaml` y `github/` (workflows y plantilla de issue que copia `rune init -github`) |
-| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`/`status`/`id`, `cover`, `review check`, `report`, `log corrida`, `approve`, `approval status`, `story decide`, `checkpoint`, `skills`, `fuentes` (listar, subir, agregar, quitar, preparar, check), `ui` y `hook` |
+| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`/`status`/`id`, `cover`, `review check`, `report`, `log corrida`, `approve`, `approval status`, `story decide`, `checkpoint`, `skills`, `fuentes` (listar, subir, agregar, quitar, preparar, check), `studio`, `ui` y `hook` |
 | `internal/spec/` | Lectura y validación de épicas, historias y `project.yaml`; `doctor` y `story mark` |
 | `internal/human/` | Acciones de una persona: aprobar una etapa, decidir sobre una historia y volver a un checkpoint, aplicadas en la rama `feat/<id>` de la historia (`OnStoryBranch`); también guarda y lee checkpoints. Las usan la CLI y Studio |
 | `internal/fuentes/` | Bandeja de la recolección (`.rune/entrada`, fuera de git), fuentes declaradas en `project.yaml` y la preparación (Word y Excel a texto, sin dependencias). La usan la CLI y Studio |
 | `internal/runlog/` | Registro de cada corrida (`.rune/runs/<historia>.jsonl`) y `rune report` |
 | `internal/studio/` | Runeforge Studio (`rune ui`): estado del tablero, API local y el panel en `web/` (Vue y Quasar embebidos, sin compilación) |
+| `internal/desktop/` | Encuentra Edge o Chrome y abre Studio como ventana de aplicación (`rune studio`), con un perfil por proyecto |
 | `docs/` | Capturas del panel para el README |
 | `examples/minimal/` | Ejemplo válido que el CI revisa en cada PR |
 | `manifest.go` | Lee `plugin.json` embebido para el código Go |
-| `.github/workflows/` | CI (pruebas, plugin y cobertura contra la base) y revisión del tech lead en cada PR |
+| `.github/workflows/` | CI (pruebas, plugin y cobertura contra la base), revisión del tech lead en cada PR y `release.yml`, que publica los binarios cuando una persona sube una etiqueta `v*` |
 
 ## Comandos
 
@@ -61,6 +62,8 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - Un PR que cambia `revision.yml` no recibe revisión automática: la Action solo corre con el workflow de `main`. Esos cambios se revisan a mano.
 - Aprobar (`rune approve`, para fuentes, PRD y arquitectura) y decidir sobre una historia (`rune story decide`) son acciones de una persona: `guard-bash` las bloquea dentro de Claude Code y `approvals.json` está protegido. Una aprobación guarda el hash del documento y vence si el documento cambia. `/rune:feature` solo sigue con `rune approval status` en 0.
 - Los checkpoints son eventos del registro (nombre y commit): los crea `/rune:historia` con `rune checkpoint`. Volver a uno (`rune checkpoint restore`) es de una persona: deja los archivos como en el checkpoint con un commit nuevo, sin tocar `.rune/`, así que los intentos usados se conservan. Decidir y volver se aplican en la rama de la historia (`internal/human`), desde la CLI o Studio.
+- `rune studio` abre el mismo panel en una ventana de Edge o Chrome en modo app, en un puerto libre de `127.0.0.1`, y lo detiene al cerrar la ventana. No usa dependencias ni compila una vista web propia.
+- Los binarios los publica `release.yml` cuando una persona sube una etiqueta `v*`, que tiene que coincidir con la versión de `plugin.json`. Solo ese job puede escribir (`contents: write`) y el token va en el paso que publica.
 - `rune ui` solo escucha en la máquina local y rechaza peticiones con otro `Host`. Sus únicas escrituras son las acciones de una persona (aprobar, decidir, volver a un checkpoint, y subir, declarar y preparar fuentes), con token de sesión, `Origin` local y JSON; una decisión sobre una historia queda como commit en la rama de la historia. Con `-fetch` actualiza las ramas de `origin`. Nunca hace push ni merge.
 - La versión vive solo en `.claude-plugin/plugin.json`. El código Go y la skill `status` la leen de ahí; una prueba falla si aparece escrita en otro archivo.
 

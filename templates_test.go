@@ -2,6 +2,7 @@ package runeforge
 
 import (
 	"io/fs"
+	"os"
 	"strings"
 	"testing"
 )
@@ -100,5 +101,33 @@ func TestSharedEnvLeak(t *testing.T) {
 				t.Fatalf("leak = %t, se esperaba %t", got, tt.leak)
 			}
 		})
+	}
+}
+
+// TestReleaseWorkflow revisa el workflow que publica los binarios: solo una
+// etiqueta lo dispara, escribe solo en su job y el token va en un paso.
+func TestReleaseWorkflow(t *testing.T) {
+	data, err := os.ReadFile(".github/workflows/release.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{"tags: [\"v*\"]", "\npermissions:\n  contents: read\n", "persist-credentials: false", "La etiqueta coincide con plugin.json", "go test ./...", "checksums.txt"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("falta %q", want)
+		}
+	}
+	for _, forbidden := range []string{"pull_request", "workflow_dispatch", "secrets."} {
+		if strings.Contains(text, forbidden) {
+			t.Errorf("no debe contener %q", forbidden)
+		}
+	}
+	if leak := sharedEnvLeak(text); leak != "" {
+		t.Errorf("%q está en un env compartido", leak)
+	}
+	for _, target := range []string{"windows/amd64", "darwin/arm64", "linux/amd64"} {
+		if !strings.Contains(text, target) {
+			t.Errorf("falta compilar %s", target)
+		}
 	}
 }

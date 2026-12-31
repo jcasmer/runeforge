@@ -17,8 +17,8 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.5 Flujo automático en GitHub | Issue → PR → revisión → corrección | Hecho |
 | 2.6 Registro y métricas | Reporte de cada corrida | Hecho |
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
-| 2.8 Runeforge Studio | Panel local para ver y aprobar el flujo | En curso: ver, aprobar, decidir y checkpoints hechos |
-| 2.9 Skills por etapa | Cada etapa con sus skills, también propias del proyecto, y la recolección de documentos | En curso: skills por etapa, recolección y bandeja de fuentes hechas |
+| 2.8 Runeforge Studio | Panel local para ver y aprobar el flujo, como aplicación de escritorio | Hecho: ver, aprobar, decidir, checkpoints, ventana de aplicación y binarios |
+| 2.9 Skills por etapa | Cada etapa con sus skills, también propias del proyecto, y la recolección de documentos | Hecho |
 
 ## Instalación
 
@@ -179,7 +179,8 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune story decide <id> <decisión> -motivo "…"` | `otro-intento`, `replanear`, `descartar` o `reactivar` (solo una persona) |
 | `rune checkpoint <id> <nombre>` | Marca el commit actual como un punto al que se puede volver (`list` para verlos) |
 | `rune checkpoint restore <id> <nombre> -motivo "…"` | Vuelve a un checkpoint con un commit nuevo (solo una persona) |
-| `rune ui [-addr] [-fetch 60s]` | Abre Runeforge Studio, el panel local del flujo |
+| `rune studio [carpeta] [-fetch 60s]` | Abre Runeforge Studio en una ventana de aplicación (Edge o Chrome); al cerrarla, se detiene |
+| `rune ui [-addr] [-fetch 60s]` | Sirve Runeforge Studio para abrirlo en el navegador |
 | `rune hook <nombre>` | Lo llama Claude Code; no se usa a mano |
 
 Cada proyecto declara en `.rune/project.yaml` sus comandos de prueba, lint, cobertura y formato, las herramientas que necesita y los patrones de sus archivos de prueba. Así Runeforge funciona igual con Go, Python o TypeScript.
@@ -187,9 +188,27 @@ Cada proyecto declara en `.rune/project.yaml` sus comandos de prueba, lint, cobe
 ## Runeforge Studio
 
 ```bash
-rune ui                 # http://localhost:7777
-rune ui -fetch 60s      # además, trae las ramas de GitHub cada minuto
+rune studio                     # el panel en una ventana de aplicación
+rune studio E:\Proyectos\app    # el de otra carpeta
+rune studio -fetch 60s          # además, trae las ramas de GitHub cada minuto
+rune ui                         # solo el servidor, para abrirlo en el navegador: http://localhost:7777
 ```
+
+`rune studio` abre el panel como aplicación de escritorio, sin instalar nada más:
+- **La ventana:** usa Edge en Windows, que viene con el sistema, o Chrome en Mac y Linux, en modo app: una ventana propia, sin pestañas ni barra de direcciones. Si no encuentra ninguno, abre tu navegador por defecto.
+- **Perfil propio:** cada proyecto tiene el suyo, separado de tu navegador. Por eso puedes tener dos proyectos abiertos a la vez y cada ventana recuerda su tamaño.
+- **Cierre:** al cerrar la ventana, el panel se detiene.
+- **Otro navegador:** `-navegador <ruta>` elige otro basado en Chromium.
+
+El panel también se puede instalar desde el navegador ("Instalar Runeforge Studio"), y queda con su ícono.
+
+![Runeforge Studio en una ventana de aplicación](docs/studio-ventana.png)
+
+### Descargar rune
+
+En cada versión, la página de [Releases](https://github.com/jcasmer/runeforge/releases) trae `rune` compilado para Windows, Mac y Linux (amd64 y arm64), con `checksums.txt`. Así no necesitas Go. En Windows, descomprime `rune.exe` en una carpeta de tu `PATH`.
+
+Para tener un acceso directo, crea uno a `rune.exe` con el destino `rune.exe studio E:\Proyectos\app`.
 
 Un panel local para ver el flujo: cada historia en su etapa (*pendiente*, *en curso*, *en revisión*, *necesita decisión*, *lista*), el medidor de intentos, el costo y los bloqueos de cada una, y su línea de tiempo. Lee las ramas `feat/ep-…` con `git show`, sin checkout, así que muestra también las corridas que pasan en GitHub. Con `gh` instalado, suma el PR de cada historia. Se actualiza solo.
 
