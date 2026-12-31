@@ -46,6 +46,7 @@ Dentro de la sesión:
 | --- | --- |
 | `/rune:status` | Muestra la versión cargada y sus componentes |
 | `/rune:feature <requerimiento>` | Contexto, PRD, arquitectura, épicas e historias, con dos aprobaciones tuyas |
+| `/rune:epica <id>` | Ejecuta en orden las historias pendientes de una épica, con el ciclo completo de `/rune:historia` cada una, y se detiene en la primera que necesite una decisión tuya |
 | `/rune:historia <id> [hallazgos]` | QA escribe pruebas que fallan, el desarrollador implementa, se verifica y el tech lead revisa. Con hallazgos, reintenta desde la implementación |
 | `/rune:revisar-pr <rama base>` | El tech lead revisa el PR de la rama actual y deja el veredicto en `rune-review.md` |
 
@@ -179,7 +180,7 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune story decide <id> <decisión> -motivo "…"` | `otro-intento`, `replanear`, `descartar` o `reactivar` (solo una persona) |
 | `rune checkpoint <id> <nombre>` | Marca el commit actual como un punto al que se puede volver (`list` para verlos) |
 | `rune checkpoint restore <id> <nombre> -motivo "…"` | Vuelve a un checkpoint con un commit nuevo (solo una persona) |
-| `rune studio [carpeta] [-fetch 60s]` | Abre Runeforge Studio en una ventana de aplicación (Edge o Chrome); al cerrarla, se detiene |
+| `rune studio [carpeta] [-fetch 60s]` | Abre Runeforge Studio en una ventana de aplicación (Edge o Chrome); sin proyecto, en la pantalla de inicio. `-acceso-directo` crea el ícono |
 | `rune ui [-addr] [-fetch 60s]` | Sirve Runeforge Studio para abrirlo en el navegador |
 | `rune hook <nombre>` | Lo llama Claude Code; no se usa a mano |
 
@@ -194,7 +195,16 @@ rune studio -fetch 60s          # además, trae las ramas de GitHub cada minuto
 rune ui                         # solo el servidor, para abrirlo en el navegador: http://localhost:7777
 ```
 
-`rune studio` abre el panel como aplicación de escritorio, sin instalar nada más:
+`rune studio` abre el panel como aplicación de escritorio, sin instalar nada más. Si la carpeta no es un proyecto, arranca en la pantalla de inicio:
+- **Recientes:** los proyectos que ya abriste, a un clic.
+- **Abrir proyecto:** una carpeta con `.rune` (en Windows, con el selector de carpetas).
+- **Nuevo proyecto:** crea `.rune/` en la carpeta (y la carpeta si hace falta) y te lleva directo a las fuentes. La planeación sigue en Claude Code con `/rune:feature`.
+
+En el tablero, **Ejecutar en Claude Code** abre una terminal en el proyecto con `claude "/rune:historia <id>"` corriendo, y **Ejecutar la épica** hace lo mismo con `/rune:epica <id>`. Ves todo lo que hace el agente y Claude Code te pide permiso para cada comando, igual que si lo escribieras tú. Solo se habilita con el PRD y la arquitectura aprobados.
+
+Para abrir Studio como cualquier programa, `rune studio -acceso-directo` crea el ícono **Runeforge Studio** en el escritorio y en el menú Inicio (en Linux, en el menú de aplicaciones).
+
+La ventana:
 - **La ventana:** usa Edge en Windows, que viene con el sistema, o Chrome en Mac y Linux, en modo app: una ventana propia, sin pestañas ni barra de direcciones. Si no encuentra ninguno, abre tu navegador por defecto.
 - **Perfil propio:** cada proyecto tiene el suyo, separado de tu navegador. Por eso puedes tener dos proyectos abiertos a la vez y cada ventana recuerda su tamaño.
 - **Cierre:** al cerrar la ventana, el panel se detiene.
@@ -208,11 +218,7 @@ El panel también se puede instalar desde el navegador ("Instalar Runeforge Stud
 
 En cada versión, la página de [Releases](https://github.com/jcasmer/runeforge/releases) trae `rune` compilado para Windows, Mac y Linux (amd64 y arm64), con `checksums.txt`. Así no necesitas Go. En Windows, descomprime `rune.exe` en una carpeta de tu `PATH`.
 
-Con doble clic, `rune.exe` abre Studio:
-- Si la carpeta del ejecutable es un proyecto, abre ese.
-- Si no, pregunta cuál con el selector de carpetas de Windows y recuerda el último que elegiste.
-
-También puedes crear un acceso directo con el destino `rune.exe studio E:\Proyectos\app`.
+Con doble clic, `rune.exe` abre Studio: en el proyecto de su carpeta o, si no hay, en la pantalla de inicio. Lo más cómodo es correr una vez `rune studio -acceso-directo` y abrirlo desde el ícono.
 
 Los binarios no están firmados. Windows SmartScreen puede advertir la primera vez, y algunos antivirus marcan como sospechosos los programas en Go sin firma (un falso positivo conocido). Si tienes Go, compilarlo en tu máquina evita las dos cosas:
 

@@ -97,6 +97,8 @@
       const busy = ref(false);
       const review = ref(null); // { etapa, titulo, texto, nota, error }
       const sources = ref(null); // { ruta, error, subiendo, arrastrando }
+      const home = ref(null); // pantalla de inicio: { proyecto, recientes, selector, token }
+      const homeForm = ref({ abrir: "", nuevo: "", crear: true, error: "" });
       const deciding = ref(null); // { id, decision, motivo, error }
       const restoring = ref(null); // { id, nombre, motivo, error }
       const now = ref(Date.now());
@@ -127,8 +129,59 @@
         });
       };
 
-      onMounted(() => {
+      // Sin proyecto abierto, Studio arranca en la pantalla de inicio.
+      const loadHome = async () => {
+        try {
+          const res = await fetch("api/inicio", { cache: "no-store" });
+          if (res.ok) {
+            home.value = await res.json();
+            if (!home.value.proyecto) { live.value = "on"; return; }
+          }
+        } catch (e) { /* un servidor sin pantalla de inicio sirve un proyecto */ }
         connect();
+      };
+      const goHome = async () => {
+        try { await post("api/inicio/cerrar", {}); window.location.reload(); }
+        catch (e) { notify(e.message, "bad"); }
+      };
+      const homeAction = async (path, body, after) => {
+        homeForm.value.error = "";
+        busy.value = true;
+        try {
+          await post(path, body);
+          if (after) after();
+          window.location.reload();
+        } catch (e) {
+          homeForm.value.error = e.message;
+        } finally {
+          busy.value = false;
+        }
+      };
+      const openProject = (ruta) => homeAction("api/inicio/abrir", { ruta });
+      const newProject = () => homeAction("api/inicio/nuevo", { ruta: homeForm.value.nuevo, crear: homeForm.value.crear },
+        () => { try { sessionStorage.setItem("rune-fuentes", "1"); } catch (e) { /* sin almacenamiento */ } });
+      const forgetProject = async (ruta) => {
+        try { await post("api/inicio/olvidar", { ruta }); await loadHome(); }
+        catch (e) { homeForm.value.error = e.message; }
+      };
+      const pickInto = async (field) => {
+        try {
+          const data = await post("api/inicio/elegir", { desde: homeForm.value[field] });
+          if (data.ruta) homeForm.value[field] = data.ruta;
+        } catch (e) { homeForm.value.error = e.message; }
+      };
+      // Recién creado un proyecto, el diálogo de fuentes se abre solo.
+      watch(state, (v) => {
+        let pending = false;
+        try { pending = sessionStorage.getItem("rune-fuentes") === "1"; } catch (e) { /* sin almacenamiento */ }
+        if (v && pending) {
+          try { sessionStorage.removeItem("rune-fuentes"); } catch (e) { /* sin almacenamiento */ }
+          openSources();
+        }
+      });
+
+      onMounted(() => {
+        loadHome();
         clock = setInterval(() => (now.value = Date.now()), 5000);
         window.addEventListener("keydown", onKey);
       });
@@ -150,7 +203,7 @@
       const post = async (path, body) => {
         const res = await fetch(path, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-Rune-Token": state.value ? state.value.token : "" },
+          headers: { "Content-Type": "application/json", "X-Rune-Token": state.value ? state.value.token : (home.value ? home.value.token : "") },
           body: JSON.stringify(body),
         });
         const data = await res.json().catch(() => ({}));
@@ -247,6 +300,21 @@
           const res = await fetch("api/state", { cache: "no-store" });
           if (res.ok) state.value = await res.json();
         } catch (e) { /* el próximo evento lo trae */ }
+      };
+      const planApproved = computed(() => !!state.value && ["prd", "arquitectura"].every((id) => {
+        const p = state.value.planeacion.find((x) => x.id === id);
+        return p && p.aprobacion && p.aprobacion.estado === "aprobada";
+      }));
+      const execute = async (body) => {
+        busy.value = true;
+        try {
+          const data = await post("api/ejecutar", body);
+          notify(data.mensaje);
+        } catch (e) {
+          notify(e.message, "bad");
+        } finally {
+          busy.value = false;
+        }
       };
       const baseName = (p) => String(p).split(/[\\/]/).pop();
 
@@ -392,7 +460,7 @@
       return {
         state, error, live, view, query, epic, selectedId, selected, now, dark,
         columns, totals, maxCost, toggleTheme, epicTitle, blocks, stageOf,
-        toast, busy, review, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS, ROLES, sources, openSources, uploadFiles, sourcePath, prepareSources, baseName, ACCEPT,
+        toast, busy, review, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS, ROLES, planApproved, execute, home, homeForm, goHome, openProject, newProject, forgetProject, pickInto, sources, openSources, uploadFiles, sourcePath, prepareSources, baseName, ACCEPT,
         restoring, startRestore, restore, nextCommand, copy, copied, eventView, meter,
         svg, money, duration, when, ago, STAGES,
       };
@@ -408,12 +476,13 @@
         <div class="brand-sub">Studio</div>
       </div>
     </div>
-    <nav class="nav" aria-label="Secciones">
+    <nav class="nav" aria-label="Secciones" v-if="!home || home.proyecto">
       <button :aria-current="view === 'board' ? 'page' : null" @click="view = 'board'"><span v-html="svg('board')"></span>Tablero</button>
       <button :aria-current="view === 'metrics' ? 'page' : null" @click="view = 'metrics'"><span v-html="svg('chart')"></span>Métricas</button>
+      <button v-if="home" @click="goHome"><span v-html="svg('undo')"></span>Cambiar de proyecto</button>
     </nav>
     <div class="side-foot">
-      <div class="live" role="status">
+      <div class="live" role="status" v-if="!home || home.proyecto">
         <span class="live-dot" :class="live"></span>
         <span v-if="live === 'on'">En vivo, actualizado {{ state ? ago(state.actualizado, now) : '' }}</span>
         <span v-else-if="live === 'connecting'">Conectando…</span>
@@ -425,7 +494,45 @@
     </div>
   </aside>
 
-  <main class="main">
+  <main v-if="home && !home.proyecto" class="main home">
+    <header class="top"><div><h1>Proyectos</h1><div class="sub">Abre un proyecto de Runeforge o crea uno nuevo.</div></div></header>
+    <div v-if="homeForm.error" class="field-error home-error" role="alert">{{ homeForm.error }}</div>
+    <section class="home-grid">
+      <div class="home-card">
+        <h2>Recientes</h2>
+        <ul v-if="home.recientes.length" class="recent-list">
+          <li v-for="r in home.recientes" :key="r.ruta" :class="{ gone: !r.existe }">
+            <button class="recent" :disabled="!r.existe || busy" @click="openProject(r.ruta)">
+              <span class="recent-name">{{ r.nombre }}</span>
+              <span class="recent-path mono">{{ r.ruta }}</span>
+              <span class="plan-sub">{{ r.existe ? 'Abierto ' + ago(r.abierto, now) : 'Ya no tiene .rune' }}</span>
+            </button>
+            <button class="btn ghost small" @click="forgetProject(r.ruta)" :aria-label="'Quitar ' + r.nombre + ' de los recientes'">Quitar</button>
+          </li>
+        </ul>
+        <p v-else class="plan-sub">Todavía no abriste ningún proyecto.</p>
+      </div>
+      <div class="home-card">
+        <h2>Abrir proyecto</h2>
+        <p class="plan-sub">Una carpeta que ya tiene <span class="mono">.rune</span>.</p>
+        <form class="src-add" @submit.prevent="openProject(homeForm.abrir)">
+          <input v-model="homeForm.abrir" class="field" aria-label="Carpeta del proyecto" placeholder="E:\\Proyectos\\facturacion">
+          <button v-if="home.selector" type="button" class="btn" @click="pickInto('abrir')">Elegir…</button>
+          <button type="submit" class="btn primary" :disabled="busy || !homeForm.abrir.trim()">Abrir</button>
+        </form>
+        <h2 class="home-gap">Nuevo proyecto</h2>
+        <p class="plan-sub">Crea <span class="mono">.rune</span> en la carpeta y te lleva a las fuentes. Después, en Claude Code, la planeación corre con <span class="mono">/rune:feature</span>.</p>
+        <form class="src-add" @submit.prevent="newProject">
+          <input v-model="homeForm.nuevo" class="field" aria-label="Carpeta del proyecto nuevo" placeholder="E:\\Proyectos\\nuevo">
+          <button v-if="home.selector" type="button" class="btn" @click="pickInto('nuevo')">Elegir…</button>
+          <button type="submit" class="btn primary" :disabled="busy || !homeForm.nuevo.trim()">Crear</button>
+        </form>
+        <label class="check"><input type="checkbox" v-model="homeForm.crear"> Crear la carpeta si no existe</label>
+      </div>
+    </section>
+  </main>
+
+  <main v-else class="main">
     <header class="top">
       <div>
         <h1>{{ view === 'board' ? 'Historias' : 'Métricas' }}</h1>
@@ -600,6 +707,12 @@
           <h3>Cómo seguir</h3>
           <p class="decision-help" style="margin-bottom:8px">{{ selected.intentos ? 'Retoma donde quedó: si QA ya escribió las pruebas, empieza en la implementación.' : 'Arranca la historia en Claude Code.' }}</p>
           <div class="cmd"><code>{{ nextCommand(selected) }}</code><button class="btn icon ghost" @click="copy(nextCommand(selected))" :aria-label="'Copiar ' + nextCommand(selected)" v-html="svg(copied === nextCommand(selected) ? 'check' : 'copy', 15)"></button></div>
+          <div v-if="state.ejecutar" class="run-actions">
+            <button class="btn primary" :disabled="busy || !planApproved" @click="execute({ historia: selected.id })"><span v-html="svg('bolt', 15)"></span>Ejecutar en Claude Code</button>
+            <button class="btn" :disabled="busy || !planApproved" @click="execute({ epica: selected.epica })">Ejecutar la épica {{ selected.epica }}</button>
+          </div>
+          <p v-if="state.ejecutar && !planApproved" class="decision-help">Para ejecutar, primero aprueba el PRD y la arquitectura en la planeación.</p>
+          <p v-else-if="state.ejecutar" class="decision-help">Se abre una terminal con Claude Code en el proyecto: ahí ves el trabajo y apruebas lo que pida.</p>
         </div>
 
         <div class="section" v-if="selected.rama || selected.pr" style="display:flex;gap:8px;flex-wrap:wrap">

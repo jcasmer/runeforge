@@ -8,6 +8,9 @@ import (
 
 var epicID = regexp.MustCompile(`^EP-\d{2,}$`)
 
+// ValidEpicID dice si id tiene la forma de una épica, como EP-01.
+func ValidEpicID(id string) bool { return epicID.MatchString(id) }
+
 // Epic es el encabezado de una épica.
 type Epic struct {
 	ID          string

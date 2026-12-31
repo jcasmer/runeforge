@@ -109,6 +109,7 @@ type State struct {
 	Avisos      []string      `json:"avisos"`
 	Actualizado time.Time     `json:"actualizado"`
 	Token       string        `json:"token,omitempty"` // lo pone el servidor para las acciones
+	Ejecutar    bool          `json:"ejecutar"`        // el panel puede abrir Claude Code en una terminal
 }
 
 // Options configura Build.

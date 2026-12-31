@@ -22,6 +22,9 @@ func launchedByDoubleClick() bool {
 	return n == 1
 }
 
+// folderPicker devuelve el selector de carpetas nativo de Windows.
+func folderPicker() func(string) string { return pickFolder }
+
 // pickFolder muestra el selector de carpetas de Windows con PowerShell, que
 // viene con el sistema. Devuelve "" si la persona cancela.
 func pickFolder(start string) string {

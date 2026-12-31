@@ -11,7 +11,7 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 | Ruta | Qué contiene |
 | --- | --- |
 | `.claude-plugin/` | `plugin.json` (manifiesto del plugin) y `marketplace.json` (para instalarlo con `claude plugin install rune@runeforge`). Nada más va en esa carpeta |
-| `skills/<nombre>/SKILL.md` | Una carpeta por skill: de conocimiento (`go-hexagonal`) o de flujo (`feature`, `historia`, `revisar-pr`, `status`) |
+| `skills/<nombre>/SKILL.md` | Una carpeta por skill: de conocimiento (`go-hexagonal`) o de flujo (`feature`, `historia`, `epica`, `revisar-pr`, `status`) |
 | `agents/` | Un archivo por rol: analista, ba, arquitecto, planificador, qa, desarrollador, tech-lead |
 | `hooks/` | `hooks.json`: conecta los eventos de Claude Code con `rune hook` |
 | `internal/hook/` | Los hooks `guard-bash`, `guard-edit`, `format` y `gate` |
@@ -62,9 +62,10 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - Un PR que cambia `revision.yml` no recibe revisión automática: la Action solo corre con el workflow de `main`. Esos cambios se revisan a mano.
 - Aprobar (`rune approve`, para fuentes, PRD y arquitectura) y decidir sobre una historia (`rune story decide`) son acciones de una persona: `guard-bash` las bloquea dentro de Claude Code y `approvals.json` está protegido. Una aprobación guarda el hash del documento y vence si el documento cambia. `/rune:feature` solo sigue con `rune approval status` en 0.
 - Los checkpoints son eventos del registro (nombre y commit): los crea `/rune:historia` con `rune checkpoint`. Volver a uno (`rune checkpoint restore`) es de una persona: deja los archivos como en el checkpoint con un commit nuevo, sin tocar `.rune/`, así que los intentos usados se conservan. Decidir y volver se aplican en la rama de la historia (`internal/human`), desde la CLI o Studio.
-- `rune studio` abre el mismo panel en una ventana de Edge o Chrome en modo app, en un puerto libre de `127.0.0.1`, y lo detiene al cerrar la ventana. No usa dependencias ni compila una vista web propia.
+- `rune studio` abre el mismo panel en una ventana de Edge o Chrome en modo app, en un puerto libre de `127.0.0.1`, y lo detiene al cerrar la ventana. No usa dependencias ni compila una vista web propia. Sin proyecto, arranca en la pantalla de inicio (`studio.Hub`): recientes, abrir y crear un proyecto (`.rune/` con un `project.yaml` mínimo). `-acceso-directo` crea el ícono.
+- **Ejecutar** en Studio abre una terminal visible en el proyecto con `claude "/rune:historia <id>"` o `"/rune:epica <id>"`: el agente corre en Claude Code con sus permisos y hooks de siempre, no en segundo plano. Solo con el PRD y la arquitectura aprobados, y `/rune:historia` y `/rune:epica` vuelven a comprobarlo antes de empezar.
 - Los binarios los publica `release.yml` cuando una persona sube una etiqueta `v*`, que tiene que coincidir con la versión de `plugin.json`. Solo ese job puede escribir (`contents: write`) y el token va en el paso que publica.
-- `rune ui` solo escucha en la máquina local y rechaza peticiones con otro `Host`. Sus únicas escrituras son las acciones de una persona (aprobar, decidir, volver a un checkpoint, y subir, declarar y preparar fuentes), con token de sesión, `Origin` local y JSON; una decisión sobre una historia queda como commit en la rama de la historia. Con `-fetch` actualiza las ramas de `origin`. Nunca hace push ni merge.
+- `rune ui` solo escucha en la máquina local y rechaza peticiones con otro `Host`. Sus únicas escrituras son las acciones de una persona (aprobar, decidir, volver a un checkpoint, subir, declarar y preparar fuentes, abrir o crear un proyecto y abrir la terminal de un agente), con token de sesión, `Origin` local y JSON; una decisión sobre una historia queda como commit en la rama de la historia. Con `-fetch` actualiza las ramas de `origin`. Nunca hace push ni merge.
 - La versión vive solo en `.claude-plugin/plugin.json`. El código Go y la skill `status` la leen de ahí; una prueba falla si aparece escrita en otro archivo.
 
 ## Reglas que no se rompen
