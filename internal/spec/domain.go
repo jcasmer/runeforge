@@ -65,8 +65,28 @@ func ParseDomain(data []byte) (Domain, []error) {
 	}
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	inFence := ""
 	for sc.Scan() {
 		line := sc.Text()
+		// Dentro de un bloque de código nada es un título: una línea con #
+		// es código (un comentario, un encabezado de ejemplo).
+		if fence := codeFence(line); fence != "" && (inFence == "" || fence == inFence) {
+			if inFence == "" {
+				inFence = fence
+			} else {
+				inFence = ""
+			}
+			if cur != nil {
+				body = append(body, line)
+			}
+			continue
+		}
+		if inFence != "" {
+			if cur != nil {
+				body = append(body, line)
+			}
+			continue
+		}
 		if m := ruleHeading.FindStringSubmatch(line); m != nil {
 			flush()
 			if seen[m[1]] {
@@ -95,6 +115,9 @@ func ParseDomain(data []byte) (Domain, []error) {
 		body = append(body, line)
 	}
 	flush()
+	if inFence != "" {
+		errs = append(errs, fmt.Errorf("un bloque de código abierto con %s no se cierra", inFence))
+	}
 	if err := sc.Err(); err != nil {
 		errs = append(errs, err)
 	}
@@ -102,6 +125,19 @@ func ParseDomain(data []byte) (Domain, []error) {
 		errs = append(errs, fmt.Errorf("no hay reglas de negocio: cada una va en un título \"### RN-01: nombre\""))
 	}
 	return d, errs
+}
+
+// codeFence devuelve el marcador (``` o ~~~) si la línea abre o cierra un
+// bloque de código.
+func codeFence(line string) string {
+	t := strings.TrimSpace(line)
+	switch {
+	case strings.HasPrefix(t, "```"):
+		return "```"
+	case strings.HasPrefix(t, "~~~"):
+		return "~~~"
+	}
+	return ""
 }
 
 // IDs devuelve los números de las reglas.
@@ -188,6 +224,13 @@ func checkDomainRefs(dir string, stories []Story) []error {
 	}
 	if prd, err := os.ReadFile(filepath.Join(dir, "prd.md")); err == nil {
 		missing("prd.md", unknownRefs(string(prd), ids))
+	}
+	features, _ := Features(dir)
+	for _, f := range features {
+		rel := FeaturesDir + "/" + f + "/prd.md"
+		if prd, err := os.ReadFile(filepath.Join(dir, rel)); err == nil {
+			missing(rel, unknownRefs(string(prd), ids))
+		}
 	}
 	for _, s := range stories {
 		missing("stories.json: "+s.ID, unknownRefs(s.Titulo+"\n"+strings.Join(s.Criterios, "\n"), ids))

@@ -140,7 +140,7 @@ func (s Server) buildState() (State, error) {
 // de aprobarlo. Solo los de spec.Stages: nada de rutas arbitrarias.
 func (s Server) doc(w http.ResponseWriter, r *http.Request) {
 	etapa := r.URL.Query().Get("etapa")
-	file, ok := spec.Stages[etapa]
+	file, ok := spec.StageFile(etapa)
 	if r.Method != http.MethodGet || !ok || s.RuneDir == "" {
 		http.Error(w, "documento desconocido", http.StatusNotFound)
 		return

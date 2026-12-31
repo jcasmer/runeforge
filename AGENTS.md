@@ -16,8 +16,8 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 | `hooks/` | `hooks.json`: conecta los eventos de Claude Code con `rune hook` |
 | `internal/hook/` | Los hooks `guard-bash`, `guard-edit`, `format` y `gate` |
 | `templates/` | Plantillas de contexto, dominio, PRD, arquitectura, épica, revisión, historias, `project.yaml` y `github/` (workflows y plantilla de issue que copia `rune init -github`) |
-| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`/`status`/`id`, `cover`, `review check`, `report`, `log corrida`, `approve`, `approval status`, `story decide`, `checkpoint`, `skills`, `fuentes` (listar, subir, agregar, quitar, preparar, check), `dominio check`, `studio`, `ui` y `hook` |
-| `internal/spec/` | Lectura y validación de épicas, historias, `project.yaml` y `dominio.md`; `doctor` y `story mark` |
+| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`/`status`/`id`/`add`, `cover`, `review check`, `report`, `log corrida`, `approve`, `approval status`, `story decide`, `checkpoint`, `skills`, `fuentes` (listar, subir, agregar, quitar, preparar, check), `dominio check`, `studio`, `ui` y `hook` |
+| `internal/spec/` | Lectura y validación de épicas, historias, `project.yaml`, `dominio.md` e incrementos (`features/`); `doctor`, `story mark` y `story add` |
 | `internal/human/` | Acciones de una persona: aprobar una etapa, decidir sobre una historia y volver a un checkpoint, aplicadas en la rama `feat/<id>` de la historia (`OnStoryBranch`); también guarda y lee checkpoints. Las usan la CLI y Studio |
 | `internal/fuentes/` | Bandeja de la recolección (`.rune/entrada`, fuera de git), fuentes declaradas en `project.yaml` y la preparación (Word y Excel a texto, sin dependencias). La usan la CLI y Studio |
 | `internal/runlog/` | Registro de cada corrida (`.rune/runs/<historia>.jsonl`) y `rune report` |
@@ -47,7 +47,8 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - Commits con prefijo convencional: `feat:`, `fix:`, `docs:`, `test:`, `chore:`, `ci:`.
 - El PR solo contiene lo que pide su issue; lo demás va en otro issue.
 - El encabezado de una épica usa YAML plano: `clave: valor`, `clave: [a, b]` o una lista con `- elemento`. Lo demás se rechaza.
-- `stories.json` no acepta campos fuera del esquema. `pasa` e `intentos` solo cambian con `rune story mark`, nunca editando el archivo.
+- `stories.json` no acepta campos fuera del esquema. `pasa` e `intentos` solo cambian con `rune story mark`, nunca editando el archivo. Las historias nuevas las escribe el planificador en `.rune/historias-nuevas.json` y las agrega el orquestador con `rune story add`, que las valida y no toca las que ya existen; `guard-bash` no deja que un subagente lo corra.
+- Un requerimiento nuevo sobre un proyecto con planeación es un incremento: `.rune/features/<nombre>/` con su contexto, su PRD y, si cambia la arquitectura, un `architecture.md` con solo los cambios. La base (el primer requerimiento) queda en la raíz de `.rune/`; el dominio es del proyecto. El PRD y la arquitectura de un incremento se aprueban aparte (`rune approve prd -feature <nombre>`, etapa `prd/<nombre>` en `approvals.json`). Las épicas siguen numerándose y declaran `feature: <nombre>` en el encabezado.
 - El registro de `.rune/runs/` lo escribe `rune` (story mark, checkpoint, skills, hooks, workflows), un archivo por historia y con esquema estricto. Ningún agente lo edita: `guard-edit` y `guard-bash` lo bloquean, también las redirecciones de `rune` hacia él y `rune log`, que solo usan los workflows.
 - Cada proyecto declara sus comandos y herramientas en `.rune/project.yaml`; ningún rol tiene comandos de un lenguaje escritos a mano.
 - Rol y skill no son lo mismo: el rol (subagente) dice quién trabaja; la skill, con qué conocimiento. Una épica solo asigna skills de conocimiento.

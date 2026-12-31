@@ -38,6 +38,7 @@ Comandos:
   story mark <id> -pasa=...  registra el resultado de un intento de una historia
   story status <id>          0 pasó, 1 pendiente, 3 tope, 4 replanear, 5 descartada
   story id -issue|-branch    saca el id de la historia de un issue o de una rama
+  story add <archivo>        agrega a stories.json las historias nuevas del planificador, validadas
   story decide <id> <decisión> -motivo "…"
                              decide sobre una historia: otro-intento, replanear, descartar, reactivar
   checkpoint <id> <nombre>   guarda el commit actual como punto al que se puede volver
@@ -230,7 +231,7 @@ func report(checks []spec.Check, w io.Writer) int {
 }
 
 func story(args []string, stdout, stderr io.Writer) int {
-	const usageStory = "Uso: rune story mark <id> -pasa=true|false | rune story status <id> | rune story id -issue <archivo> | -branch <rama> | rune story decide <id> <decisión> -motivo \"…\"\n"
+	const usageStory = "Uso: rune story mark <id> -pasa=true|false | rune story status <id> | rune story id -issue <archivo> | -branch <rama> | rune story decide <id> <decisión> -motivo \"…\" | rune story add <archivo>\n"
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stderr, usageStory)
 		return 2
@@ -244,6 +245,8 @@ func story(args []string, stdout, stderr io.Writer) int {
 		return storyID(args[1:], stdout, stderr)
 	case "decide":
 		return storyDecide(args[1:], stdout, stderr)
+	case "add":
+		return storyAdd(args[1:], stdout, stderr)
 	default:
 		_, _ = fmt.Fprint(stderr, usageStory)
 		return 2
@@ -1043,7 +1046,7 @@ func checkpointCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 func approveCmd(args []string, stdout, stderr io.Writer) int {
-	const usage = "Uso: rune approve <fuentes|dominio|prd|arquitectura> [-nota \"…\"] [-por nombre] [-dir .rune]\n"
+	const usage = "Uso: rune approve <fuentes|dominio|prd|arquitectura> [-feature nombre] [-nota \"…\"] [-por nombre] [-dir .rune]\n"
 	if len(args) < 1 {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -1054,9 +1057,11 @@ func approveCmd(args []string, stdout, stderr io.Writer) int {
 	nota := fs.String("nota", "", "comentario de la aprobación")
 	por := fs.String("por", "", "quién aprueba (por defecto, user.name de git)")
 	dir := fs.String("dir", ".rune", "carpeta .rune del proyecto")
+	feature := fs.String("feature", "", "incremento de .rune/features/ (prd o arquitectura de ese requerimiento)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
+	etapa = spec.StageID(etapa, *feature)
 	who := *por
 	if who == "" {
 		who = human.Who(filepath.Dir(*dir))
@@ -1071,7 +1076,7 @@ func approveCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 func approvalCmd(args []string, stdout, stderr io.Writer) int {
-	const usage = "Uso: rune approval status <fuentes|dominio|prd|arquitectura> [-dir .rune]\n"
+	const usage = "Uso: rune approval status <fuentes|dominio|prd|arquitectura> [-feature nombre] [-dir .rune]\n"
 	if len(args) < 2 || args[0] != "status" {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -1080,9 +1085,11 @@ func approvalCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("approval status", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dir := fs.String("dir", ".rune", "carpeta .rune del proyecto")
+	feature := fs.String("feature", "", "incremento de .rune/features/")
 	if err := fs.Parse(args[2:]); err != nil {
 		return 2
 	}
+	etapa = spec.StageID(etapa, *feature)
 	a, st, err := spec.ApprovalStatus(*dir, etapa)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
@@ -1099,4 +1106,36 @@ func approvalCmd(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "%s: falta la aprobación\n", etapa)
 		return 1
 	}
+}
+
+// storyAdd agrega a stories.json las historias nuevas de un archivo, después
+// de validarlas. No cambia las que ya existen.
+func storyAdd(args []string, stdout, stderr io.Writer) int {
+	const usage = "Uso: rune story add <archivo> [-dir .rune]\n"
+	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
+	}
+	fs := flag.NewFlagSet("story add", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dir := fs.String("dir", ".rune", "carpeta con epics/ y stories.json")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	data, err := os.ReadFile(args[0])
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	added, err := spec.AddStories(*dir, data)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "no se agregaron historias:\n%v\n", err)
+		return 1
+	}
+	ids := make([]string, len(added))
+	for i, s := range added {
+		ids[i] = s.ID
+	}
+	_, _ = fmt.Fprintf(stdout, "%d historia(s) agregada(s) a stories.json: %s\n", len(added), strings.Join(ids, ", "))
+	return 0
 }

@@ -18,9 +18,12 @@ type Epic struct {
 	Skills      []string
 	Hooks       []string
 	ListoCuando []string
+	// Feature es el incremento al que pertenece la épica, en
+	// .rune/features/<nombre>/. Vacío: la base.
+	Feature string
 }
 
-var epicKeys = map[string]bool{"id": true, "titulo": true, "skills": true, "hooks": true, "listo_cuando": true}
+var epicKeys = map[string]bool{"id": true, "titulo": true, "skills": true, "hooks": true, "listo_cuando": true, "feature": true}
 
 // ParseEpic lee el encabezado de una épica. Solo revisa la forma; las reglas
 // de contenido están en Validate.
@@ -70,6 +73,13 @@ func ParseEpic(data []byte) (Epic, error) {
 	list("skills", &e.Skills)
 	list("hooks", &e.Hooks)
 	list("listo_cuando", &e.ListoCuando)
+	if f, ok := fields["feature"]; ok {
+		if f.IsList {
+			errs = append(errs, fmt.Errorf("%q debe ser un texto, no una lista", "feature"))
+		} else {
+			e.Feature = f.Scalar
+		}
+	}
 
 	if len(errs) > 0 {
 		return Epic{}, joinErrors(errs)
@@ -86,6 +96,9 @@ func (e Epic) Validate(skills map[string]bool) []error {
 	}
 	if e.Titulo == "" {
 		errs = append(errs, fmt.Errorf("titulo vacío"))
+	}
+	if e.Feature != "" && !ValidFeature(e.Feature) {
+		errs = append(errs, fmt.Errorf("feature %q: el nombre de un incremento va en minúsculas, con números y guiones", e.Feature))
 	}
 	if len(e.Skills) == 0 {
 		errs = append(errs, fmt.Errorf("skills vacía: cada épica declara al menos una"))

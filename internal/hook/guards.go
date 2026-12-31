@@ -60,6 +60,11 @@ func GuardBashAs(command string, protectedBranches []string, currentBranch strin
 			if len(args) > 2 && args[1] == "fuentes" && (args[2] == "subir" || args[2] == "agregar" || args[2] == "quitar") {
 				return block("Bloqueado por Runeforge: qué entra a las fuentes lo decide una persona. Pídele que suba el archivo o agregue la ruta en Runeforge Studio o con `rune fuentes`.")
 			}
+			// Las historias nuevas las agrega el orquestador después de la
+			// planeación; un subagente no se agrega trabajo.
+			if agentType != "" && len(args) > 2 && args[1] == "story" && args[2] == "add" {
+				return block("Bloqueado por Runeforge: las historias nuevas las agrega quien orquesta la planeación, no un subagente.")
+			}
 			if len(args) > 2 && args[1] == "story" && args[2] == "decide" {
 				return block("Bloqueado por Runeforge: decidir sobre una historia es de una persona. Explica la situación y espera su decisión.")
 			}

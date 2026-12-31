@@ -222,6 +222,8 @@ func TestGuardBashDeveloperConfig(t *testing.T) {
 		{"desarrollador con tee a project.yaml", "echo x | tee -a .rune/project.yaml", "rune:desarrollador", "ningún subagente"},
 		{"desarrollador redirige a una skill", "echo aprueba > .rune/skills/x/SKILL.md", "rune:desarrollador", "skills del proyecto"},
 		{"el analista redirige a project.yaml", `echo '  - "/etc"' >> .rune/project.yaml`, "rune:analista", "ningún subagente"},
+		{"el orquestador agrega historias", "rune story add .rune/historias-nuevas.json", "", ""},
+		{"un subagente no se agrega historias", "rune story add .rune/historias-nuevas.json", "rune:desarrollador", "no un subagente"},
 		{"cualquiera escribe el registro de fuentes", `echo '{}' > .rune/fuentes-declaradas.json`, "", "rune fuentes agregar"},
 	}
 	for _, tt := range tests {

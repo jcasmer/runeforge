@@ -26,7 +26,7 @@ Eres el planificador. Conviertes el diseño en trabajo que un agente puede hacer
 
 ## Salida
 - `.rune/epics/EP-XX.md`, uno por épica, con el nombre igual a su id.
-- `.rune/stories.json`, con todas las historias en `pasa: false` e `intentos: 0`.
+- `.rune/historias-nuevas.json`, con las historias nuevas en `pasa: false` e `intentos: 0`, con el mismo esquema que `stories.json`. No escribes `.rune/stories.json`: quien te invoca agrega tus historias con `rune story add`, que las valida y nunca toca las que ya existen.
 
 ## Cuándo parar
 Cuando cada criterio de aceptación del PRD esté cubierto por al menos una historia y `rune validate` no reporte problemas. Si hay dominio, `rune dominio check` muestra qué reglas quedaron sin historias: cada una tiene que estar en una historia o en las fases siguientes del PRD.

@@ -862,3 +862,58 @@ func TestDominioCmd(t *testing.T) {
 		t.Fatal("bandera desconocida")
 	}
 }
+
+func TestStoryAddAndFeatureApprove(t *testing.T) {
+	dir := t.TempDir()
+	runeDir := filepath.Join(dir, ".rune")
+	write := func(rel, text string) {
+		t.Helper()
+		p := filepath.Join(runeDir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("epics/EP-04.md", "x")
+	write("features/reembolsos/prd.md", "# PRD de reembolsos")
+	write("historias-nuevas.json", `{"historias":[{"id":"EP-04-H1","epica":"EP-04","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`)
+	var out, errOut strings.Builder
+	in := strings.NewReader("")
+	if code := run([]string{"story", "add", filepath.Join(runeDir, "historias-nuevas.json"), "-dir", runeDir}, in, &out, &errOut); code != 0 || !strings.Contains(out.String(), "1 historia(s) agregada(s) a stories.json: EP-04-H1") {
+		t.Fatalf("story add: %d %q %q", code, out.String(), errOut.String())
+	}
+	errOut.Reset()
+	if code := run([]string{"story", "add", filepath.Join(runeDir, "historias-nuevas.json"), "-dir", runeDir}, in, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "ya está en stories.json") {
+		t.Fatalf("repetida: %d %q", code, errOut.String())
+	}
+	if code := run([]string{"story", "add"}, in, &out, &errOut); code != 2 {
+		t.Fatal("sin archivo")
+	}
+	if code := run([]string{"story", "add", "-dir", runeDir}, in, &out, &errOut); code != 2 {
+		t.Fatal("el archivo va primero")
+	}
+	if code := run([]string{"story", "add", filepath.Join(dir, "no-existe.json")}, in, &out, &errOut); code != 1 {
+		t.Fatal("archivo que no existe")
+	}
+	if code := run([]string{"story", "add", "x.json", "-zzz"}, in, &out, &errOut); code != 2 {
+		t.Fatal("bandera desconocida")
+	}
+
+	out.Reset()
+	if code := run([]string{"approval", "status", "prd", "-feature", "reembolsos", "-dir", runeDir}, in, &out, &errOut); code != 1 || !strings.Contains(out.String(), "prd/reembolsos: falta") {
+		t.Fatalf("status sin aprobar: %d %q", code, out.String())
+	}
+	out.Reset()
+	if code := run([]string{"approve", "prd", "-feature", "reembolsos", "-dir", runeDir, "-por", "Juan"}, in, &out, &errOut); code != 0 || !strings.Contains(out.String(), "prd/reembolsos aprobado por Juan (features/reembolsos/prd.md") {
+		t.Fatalf("aprobar el incremento: %d %q %q", code, out.String(), errOut.String())
+	}
+	if code := run([]string{"approval", "status", "prd", "-feature", "reembolsos", "-dir", runeDir}, in, &out, &errOut); code != 0 {
+		t.Fatal("el incremento quedó aprobado")
+	}
+	errOut.Reset()
+	if code := run([]string{"approve", "fuentes", "-feature", "reembolsos", "-dir", runeDir, "-por", "Juan"}, in, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "etapa desconocida") {
+		t.Fatalf("las fuentes no son por incremento: %d %q", code, errOut.String())
+	}
+}
