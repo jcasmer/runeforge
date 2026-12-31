@@ -94,6 +94,15 @@ func ValidateDir(dir, skillsDir string) []error {
 		}
 	}
 
+	if pdata, err := os.ReadFile(filepath.Join(dir, "project.yaml")); err == nil {
+		_, perrs := ParseProject(pdata)
+		for _, perr := range perrs {
+			errs = append(errs, fmt.Errorf("project.yaml: %w", perr))
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		errs = append(errs, err)
+	}
+
 	data, err := os.ReadFile(filepath.Join(dir, "stories.json"))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
