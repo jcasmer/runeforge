@@ -917,3 +917,64 @@ func TestStoryAddAndFeatureApprove(t *testing.T) {
 		t.Fatalf("las fuentes no son por incremento: %d %q", code, errOut.String())
 	}
 }
+
+func TestApprovalPlan(t *testing.T) {
+	runeDir := filepath.Join(t.TempDir(), ".rune")
+	write := func(rel, text string) {
+		t.Helper()
+		p := filepath.Join(runeDir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("prd.md", "# PRD")
+	write("architecture.md", "# Arq")
+	write("features/reembolsos/prd.md", "# PRD")
+	write("epics/EP-04.md", "---\nid: EP-04\ntitulo: t\nskills: [go-testing]\nhooks: []\nlisto_cuando:\n  - listo\nfeature: reembolsos\n---\n")
+	var out, errOut strings.Builder
+	in := strings.NewReader("")
+	plan := func(args ...string) int {
+		out.Reset()
+		return run(append([]string{"approval", "plan", "-dir", runeDir}, args...), in, &out, &errOut)
+	}
+	if code := plan(); code != 1 || !strings.Contains(out.String(), "la base: falta aprobar el PRD") {
+		t.Fatalf("base sin aprobar: %d %q", code, out.String())
+	}
+	for _, etapa := range []string{"prd", "arquitectura"} {
+		if code := run([]string{"approve", etapa, "-dir", runeDir, "-por", "Juan"}, in, &out, &errOut); code != 0 {
+			t.Fatal(errOut.String())
+		}
+	}
+	if code := plan(); code != 0 || !strings.Contains(out.String(), "el plan está aprobado") {
+		t.Fatalf("base aprobada: %d %q", code, out.String())
+	}
+	if code := plan("-historia", "EP-04-H1"); code != 1 || !strings.Contains(out.String(), "EP-04-H1: falta aprobar el PRD del incremento reembolsos") {
+		t.Fatalf("historia del incremento: %d %q", code, out.String())
+	}
+	if code := plan("-epica", "EP-04"); code != 1 {
+		t.Fatalf("épica del incremento: %d %q", code, out.String())
+	}
+	if code := plan("-feature", "reembolsos"); code != 1 || !strings.Contains(out.String(), "el incremento reembolsos:") {
+		t.Fatalf("incremento: %d %q", code, out.String())
+	}
+	if code := run([]string{"approve", "prd", "-feature", "reembolsos", "-dir", runeDir, "-por", "Juan"}, in, &out, &errOut); code != 0 {
+		t.Fatal(errOut.String())
+	}
+	for _, args := range [][]string{{"-historia", "EP-04-H1"}, {"-epica", "EP-04"}, {"-feature", "reembolsos"}} {
+		if code := plan(args...); code != 0 {
+			t.Fatalf("%v aprobado: %d %q", args, code, out.String())
+		}
+	}
+	if code := plan("-epica", "EP-09"); code != 1 {
+		t.Fatal("épica que no existe")
+	}
+	if code := plan("-historia", "EP-04-H1", "-epica", "EP-04"); code != 2 {
+		t.Fatal("dos a la vez")
+	}
+	if code := plan("-zzz"); code != 2 {
+		t.Fatal("bandera desconocida")
+	}
+}

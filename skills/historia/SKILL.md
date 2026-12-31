@@ -12,7 +12,7 @@ Archivo de hallazgos: `$1` (vacío si es el primer intento).
 Plantilla de revisión: `${CLAUDE_PLUGIN_ROOT}/templates/review.md`
 
 ## Antes de empezar
-0. Ejecuta `rune doctor`. Si algo falta, detente y muestra qué instalar: una historia no empieza con el entorno roto. Ejecuta también `rune approval status prd` y `rune approval status arquitectura`: sigue solo si las dos salen con 0. No se implementa sobre un plan sin aprobar; pide que una persona los apruebe en Runeforge Studio o con `rune approve`.
+0. Ejecuta `rune doctor`. Si algo falta, detente y muestra qué instalar: una historia no empieza con el entorno roto. Ejecuta también `rune approval plan -historia <id>`: sigue solo si sale con 0. Revisa el plan del que sale la historia: el PRD y la arquitectura de la base o, si su épica es de un incremento (`feature:` en el encabezado), la arquitectura base, el PRD del incremento y sus cambios de arquitectura si los tiene. Si sale con 1, muestra qué falta: no se implementa sobre un plan sin aprobar; pide que una persona lo apruebe en Runeforge Studio o con `rune approve`.
 1. Lee la historia en `.rune/stories.json` y su épica en `.rune/epics/`. Si no existe, o ya tiene `pasa: true`, detente y dilo.
 2. Corre `rune story status <id>`. Sigue solo si sale con 1 (pendiente). Con 3 llegó a su tope, con 4 una persona la devolvió al planificador y con 5 la descartó: detente y dilo. Solo una persona amplía el tope o la reactiva, con `rune story decide` o desde Runeforge Studio; tú no puedes.
 3. Crea o usa la rama `feat/<id de la historia en minúsculas>`. Nunca trabajes en `main`.

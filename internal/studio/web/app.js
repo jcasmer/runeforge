@@ -92,6 +92,8 @@
       const view = ref("board");
       const query = ref("");
       const epic = ref("");
+      const feature = ref("*"); // filtro del tablero: * todos, "" la base, o un incremento
+      const planView = ref(""); // planeación que se muestra: "" la base o un incremento
       const selectedId = ref("");
       const toast = ref(null);
       const busy = ref(false);
@@ -212,7 +214,7 @@
       };
 
       const openReview = async (step) => {
-        review.value = { etapa: step.id, titulo: step.titulo, texto: "", nota: "", error: "", cargando: true, aprobacion: step.aprobacion, original: false, amplio: false };
+        review.value = { etapa: step.id, titulo: step.id.includes("/") ? step.titulo + " de " + step.id.split("/")[1] : step.titulo, texto: "", nota: "", error: "", cargando: true, aprobacion: step.aprobacion, original: false, amplio: false };
         try {
           const res = await fetch(`api/doc?etapa=${encodeURIComponent(step.id)}`);
           review.value.texto = res.ok ? await res.text() : "";
@@ -301,10 +303,18 @@
           if (res.ok) state.value = await res.json();
         } catch (e) { /* el próximo evento lo trae */ }
       };
-      const planApproved = computed(() => !!state.value && ["prd", "arquitectura"].every((id) => {
-        const p = state.value.planeacion.find((x) => x.id === id);
-        return p && p.aprobacion && p.aprobacion.estado === "aprobada";
-      }));
+      // Los pasos de la planeación que se muestran: la base o un incremento.
+      const planSteps = computed(() => {
+        if (!state.value) return [];
+        if (!planView.value) return state.value.planeacion;
+        const f = (state.value.incrementos || []).find((x) => x.id === planView.value);
+        return f ? f.planeacion : state.value.planeacion;
+      });
+      // Si el incremento elegido desaparece, se vuelve a la base.
+      Vue.watch(state, (st) => {
+        if (st && planView.value && !(st.incrementos || []).some((x) => x.id === planView.value)) planView.value = "";
+      });
+      const epicsShown = computed(() => (state.value ? state.value.epicas : []).filter((e) => feature.value === "*" || (e.feature || "") === feature.value));
       const execute = async (body) => {
         busy.value = true;
         try {
@@ -383,6 +393,7 @@
         const q = query.value.trim().toLowerCase();
         return state.value.historias.filter((h) =>
           (!epic.value || h.epica === epic.value) &&
+          (feature.value === "*" || (h.feature || "") === feature.value) &&
           (!q || h.id.toLowerCase().includes(q) || h.titulo.toLowerCase().includes(q)));
       });
       const columns = computed(() =>
@@ -455,12 +466,12 @@
 
       const meter = (h) => Array.from({ length: Math.max(h.tope || 3, h.intentos) }, (_, i) => i + 1)
         .map((n) => (n <= h.intentos ? (h.pasa && n === h.intentos ? "ok" : "used") : ""));
-      const planDone = computed(() => state.value ? state.value.planeacion.filter((p) => p.listo && (!p.aprobable || (p.aprobacion && p.aprobacion.estado === "aprobada"))).length : 0);
+      const planDone = computed(() => planSteps.value.filter((p) => p.listo && (!p.aprobable || (p.aprobacion && p.aprobacion.estado === "aprobada"))).length);
 
       return {
         state, error, live, view, query, epic, selectedId, selected, now, dark,
         columns, totals, maxCost, toggleTheme, epicTitle, blocks, stageOf,
-        toast, busy, review, md: RuneMarkdown.block, mdi: RuneMarkdown.inline, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS, ROLES, planApproved, execute, home, homeForm, goHome, openProject, newProject, forgetProject, pickInto, sources, openSources, uploadFiles, sourcePath, prepareSources, baseName, ACCEPT,
+        toast, busy, review, md: RuneMarkdown.block, mdi: RuneMarkdown.inline, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS, ROLES, planSteps, planView, feature, epicsShown, execute, home, homeForm, goHome, openProject, newProject, forgetProject, pickInto, sources, openSources, uploadFiles, sourcePath, prepareSources, baseName, ACCEPT,
         restoring, startRestore, restore, nextCommand, copy, copied, eventView, meter,
         svg, money, duration, when, ago, STAGES,
       };
@@ -550,16 +561,21 @@
 
       <section class="plan" v-if="state && view === 'board'" aria-label="Planeación">
         <div class="plan-head">
-          <div><div class="plan-title">Planeación</div><div class="plan-sub">{{ planDone }} de {{ state.planeacion.length }} pasos completos. Las aprobaciones son tuyas: el agente no puede aprobar.</div></div>
+          <div><div class="plan-title">Planeación</div><div class="plan-sub">{{ planDone }} de {{ planSteps.length }} pasos completos. Las aprobaciones son tuyas: el agente no puede aprobar.</div></div>
           <button v-if="state.token" class="btn" @click="openSources"><span v-html="svg('doc', 15)"></span>Fuentes</button>
         </div>
+        <div v-if="state.incrementos && state.incrementos.length" class="plan-tabs" role="tablist" aria-label="Requerimiento">
+          <button role="tab" class="plan-tab" :aria-selected="planView === ''" @click="planView = ''">Base</button>
+          <button v-for="f in state.incrementos" :key="f.id" role="tab" class="plan-tab" :aria-selected="planView === f.id" @click="planView = f.id">{{ f.id }}</button>
+        </div>
         <ol class="steps">
-          <li v-for="(p, i) in state.planeacion" :key="p.id" class="step" :class="{ done: p.listo && (!p.aprobable || (p.aprobacion && p.aprobacion.estado === 'aprobada')), wait: p.aprobable && p.listo && (!p.aprobacion || p.aprobacion.estado !== 'aprobada') }">
+          <li v-for="(p, i) in planSteps" :key="p.id" class="step" :class="{ done: p.listo && (!p.aprobable || (p.aprobacion && p.aprobacion.estado === 'aprobada')), wait: p.aprobable && p.listo && (!p.aprobacion || p.aprobacion.estado !== 'aprobada') }">
             <span class="step-n num">{{ i + 1 }}</span>
             <div class="step-text">
               <div class="step-title" v-html="mdi(p.titulo)"></div>
               <div class="step-meta">
-                <template v-if="!p.listo">Pendiente</template>
+                <template v-if="!p.listo && p.id.startsWith('arquitectura/')">Sin cambios: usa la base</template>
+                <template v-else-if="!p.listo">Pendiente</template>
                 <template v-else-if="!p.aprobable">Listo</template>
                 <template v-else-if="p.aprobacion.estado === 'aprobada'">Aprobado por {{ p.aprobacion.por }}</template>
                 <template v-else-if="p.aprobacion.estado === 'vencida'">Cambió después de aprobarlo</template>
@@ -592,9 +608,14 @@
         <template v-else>
           <div class="toolbar">
             <label class="search"><span v-html="svg('search')"></span><input id="buscar" v-model="query" placeholder="Buscar por id o título  ( / )" aria-label="Buscar historias"></label>
+            <select v-if="state.incrementos && state.incrementos.length" class="select" v-model="feature" aria-label="Filtrar por requerimiento" @change="epic = ''">
+              <option value="*">Todos los requerimientos</option>
+              <option value="">Base</option>
+              <option v-for="f in state.incrementos" :key="f.id" :value="f.id">{{ f.id }}</option>
+            </select>
             <select class="select" v-model="epic" aria-label="Filtrar por épica">
               <option value="">Todas las épicas</option>
-              <option v-for="e in state.epicas" :key="e.id" :value="e.id">{{ e.id }}: {{ e.titulo }}</option>
+              <option v-for="e in epicsShown" :key="e.id" :value="e.id">{{ e.id }}: {{ e.titulo }}</option>
             </select>
           </div>
           <div class="board">
@@ -603,7 +624,7 @@
               <div class="col-body">
                 <div v-if="!c.items.length" class="col-empty">{{ c.hint }}</div>
                 <button v-for="h in c.items" :key="h.id" class="card" :class="'s-' + h.etapa" :aria-pressed="selectedId === h.id" @click="selectedId = h.id">
-                  <div class="card-top"><span class="id">{{ h.id }}</span><span class="spacer" style="flex:1"></span><span v-if="h.resumen.costo_usd" class="num" style="font-size:12px">{{ money(h.resumen.costo_usd) }}</span></div>
+                  <div class="card-top"><span class="id">{{ h.id }}</span><span v-if="h.feature" class="tag">{{ h.feature }}</span><span class="spacer" style="flex:1"></span><span v-if="h.resumen.costo_usd" class="num" style="font-size:12px">{{ money(h.resumen.costo_usd) }}</span></div>
                   <div class="card-title" v-html="mdi(h.titulo)"></div>
                   <div v-if="h.estado" class="tag" :class="{ bad: h.estado === 'replanear' }">{{ h.estado === 'replanear' ? 'Para replanear' : 'Descartada' }}</div>
                   <div class="card-foot">
@@ -661,7 +682,7 @@
             <span class="pill"><span class="dot"></span>{{ STAGES[selected.etapa].label }}</span>
           </div>
           <h2 v-html="mdi(selected.titulo)"></h2>
-          <div style="color:var(--muted);font-size:13px;margin-top:2px">{{ selected.epica }}: {{ epicTitle(selected.epica) }}</div>
+          <div style="color:var(--muted);font-size:13px;margin-top:2px">{{ selected.epica }}: {{ epicTitle(selected.epica) }}<template v-if="selected.feature"> · incremento {{ selected.feature }}</template></div>
         </div>
         <button class="btn icon ghost" @click="selectedId = ''" aria-label="Cerrar" v-html="svg('x')"></button>
       </div>
@@ -708,10 +729,10 @@
           <p class="decision-help" style="margin-bottom:8px">{{ selected.intentos ? 'Retoma donde quedó: si QA ya escribió las pruebas, empieza en la implementación.' : 'Arranca la historia en Claude Code.' }}</p>
           <div class="cmd"><code>{{ nextCommand(selected) }}</code><button class="btn icon ghost" @click="copy(nextCommand(selected))" :aria-label="'Copiar ' + nextCommand(selected)" v-html="svg(copied === nextCommand(selected) ? 'check' : 'copy', 15)"></button></div>
           <div v-if="state.ejecutar" class="run-actions">
-            <button class="btn primary" :disabled="busy || !planApproved" @click="execute({ historia: selected.id })"><span v-html="svg('bolt', 15)"></span>Ejecutar en Claude Code</button>
-            <button class="btn" :disabled="busy || !planApproved" @click="execute({ epica: selected.epica })">Ejecutar la épica {{ selected.epica }}</button>
+            <button class="btn primary" :disabled="busy || !selected.plan_listo" @click="execute({ historia: selected.id })"><span v-html="svg('bolt', 15)"></span>Ejecutar en Claude Code</button>
+            <button class="btn" :disabled="busy || !selected.plan_listo" @click="execute({ epica: selected.epica })">Ejecutar la épica {{ selected.epica }}</button>
           </div>
-          <p v-if="state.ejecutar && !planApproved" class="decision-help">Para ejecutar, primero aprueba el PRD y la arquitectura en la planeación.</p>
+          <p v-if="state.ejecutar && !selected.plan_listo" class="decision-help">Para ejecutar: {{ selected.plan_falta }}.</p>
           <p v-else-if="state.ejecutar" class="decision-help">Se abre una terminal con Claude Code en el proyecto: ahí ves el trabajo y apruebas lo que pida.</p>
         </div>
 

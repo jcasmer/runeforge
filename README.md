@@ -19,7 +19,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
 | 2.8 Runeforge Studio | Panel local para ver y aprobar el flujo, como aplicación de escritorio | Hecho: ver, aprobar, decidir, checkpoints, ventana de aplicación y binarios |
 | 2.9 Skills por etapa | Cada etapa con sus skills, también propias del proyecto, y la recolección de documentos | Hecho |
-| 2.10 Dominio y planeación por incrementos | Reglas de negocio numeradas que el PRD y las historias citan, y requerimientos nuevos sobre un proyecto que ya existe | En curso: dominio, y carpetas y aprobaciones por incremento |
+| 2.10 Dominio y planeación por incrementos | Reglas de negocio numeradas que el PRD y las historias citan, y requerimientos nuevos sobre un proyecto que ya existe | Hecho |
 
 ## Instalación
 
@@ -191,7 +191,9 @@ Un requerimiento nuevo sobre un proyecto que ya tiene planeación no reescribe l
 - **Épicas del incremento.** Las épicas siguen numerándose y declaran su incremento con `feature: reembolsos` en el encabezado. `rune validate` revisa que cada incremento tenga su PRD y que cada épica apunte a uno que existe.
 - **Historias nuevas.** El planificador no edita `stories.json`: escribe sus historias en `.rune/historias-nuevas.json` y `rune story add` las valida y las agrega. Las historias que ya existen, con sus intentos, no se tocan.
 
-El flujo de `/rune:feature` para incrementos y su vista en Studio llegan en la siguiente entrega.
+- **El flujo.** `/rune:feature` reconoce solo si el requerimiento es la base (no hay `.rune/prd.md`) o un incremento, te propone un nombre corto y lo confirma contigo. En un incremento, el analista lee la planeación anterior, actualiza el dominio con reglas nuevas, el BA escribe solo lo nuevo y el arquitecto decide si la arquitectura base alcanza o escribe solo los cambios.
+- **Ejecutar sobre el plan correcto.** `rune approval plan -historia <id>` dice si el plan de esa historia está aprobado: el de la base, o la arquitectura base más el PRD del incremento y sus cambios de arquitectura si los tiene. `/rune:historia`, `/rune:epica` y Ejecutar en Studio usan esa misma revisión.
+- **En Studio.** La planeación tiene una pestaña por requerimiento (la base y cada incremento) con sus pasos y aprobaciones. El tablero filtra por requerimiento y cada historia de un incremento lleva su nombre. Ejecutar dice exactamente qué falta aprobar para esa historia.
 
 ![La recolección como primer paso de la planeación en Runeforge Studio](docs/studio-fuentes.png)
 
@@ -222,7 +224,8 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune fuentes check` | Revisa el corpus de la recolección: índice, resúmenes, archivos sueltos y secretos |
 | `rune dominio check` | Revisa `dominio.md` y muestra qué historias cubren cada regla de negocio |
 | `rune approve <fuentes\|dominio\|prd\|arquitectura> [-feature nombre]` | Aprueba la versión actual del documento; con `-feature`, el PRD o la arquitectura de un incremento (solo una persona; dentro de Claude Code está bloqueado) |
-| `rune approval status <etapa>` | 0 aprobada, 1 falta, 3 venció porque el documento cambió |
+| `rune approval status <etapa> [-feature nombre]` | 0 aprobada, 1 falta, 3 venció porque el documento cambió |
+| `rune approval plan [-historia id\|-epica id\|-feature nombre]` | 0 si el plan sobre el que se implementa está aprobado, 1 con lo que falta |
 | `rune story add <archivo>` | Valida las historias nuevas del planificador y las agrega a `stories.json`, sin tocar las que ya existen |
 | `rune story decide <id> <decisión> -motivo "…"` | `otro-intento`, `replanear`, `descartar` o `reactivar` (solo una persona) |
 | `rune checkpoint <id> <nombre>` | Marca el commit actual como un punto al que se puede volver (`list` para verlos) |
@@ -247,7 +250,7 @@ rune ui                         # solo el servidor, para abrirlo en el navegador
 - **Abrir proyecto:** una carpeta con `.rune` (en Windows, con el selector de carpetas).
 - **Nuevo proyecto:** crea `.rune/` en la carpeta (y la carpeta si hace falta) y te lleva directo a las fuentes. La planeación sigue en Claude Code con `/rune:feature`.
 
-En el tablero, **Ejecutar en Claude Code** abre una terminal en el proyecto con `claude "/rune:historia <id>"` corriendo, y **Ejecutar la épica** hace lo mismo con `/rune:epica <id>`. Ves todo lo que hace el agente y Claude Code te pide permiso para cada comando, igual que si lo escribieras tú. Solo se habilita con el PRD y la arquitectura aprobados.
+En el tablero, **Ejecutar en Claude Code** abre una terminal en el proyecto con `claude "/rune:historia <id>"` corriendo, y **Ejecutar la épica** hace lo mismo con `/rune:epica <id>`. Ves todo lo que hace el agente y Claude Code te pide permiso para cada comando, igual que si lo escribieras tú. Solo se habilita con el plan de esa historia aprobado: el PRD y la arquitectura de la base o de su incremento.
 
 Para abrir Studio como cualquier programa, `rune studio -acceso-directo` crea el ícono **Runeforge Studio** en el escritorio y en el menú Inicio (en Linux, en el menú de aplicaciones).
 

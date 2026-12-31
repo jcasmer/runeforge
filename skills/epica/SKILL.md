@@ -8,7 +8,7 @@ argument-hint: "<id de épica, por ejemplo EP-01>"
 Vas a ejecutar las historias pendientes de la épica **$0**, una por una.
 
 ## Antes de empezar
-1. Ejecuta `rune approval status prd` y `rune approval status arquitectura`. Sigue solo si las dos salen con 0: no se implementa sobre un plan sin aprobar. Si no, detente y pide que una persona las apruebe (en Runeforge Studio o con `rune approve`).
+1. Ejecuta `rune approval plan -epica $0`. Sigue solo si sale con 0: revisa el plan de la épica, de la base o de su incremento. No se implementa sobre un plan sin aprobar: si sale con 1, detente, muestra qué falta y pide que una persona lo apruebe (en Runeforge Studio o con `rune approve`).
 2. Lee `.rune/epics/$0.md` y las historias de `.rune/stories.json` con `"epica": "$0"`. Si la épica no existe, detente y dilo.
 3. Arma la lista en el orden de `stories.json`. Para cada historia, corre `rune story status <id>` y deja solo las que salen con 1 (pendiente). Muéstrale la lista a la persona antes de empezar.
 
