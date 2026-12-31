@@ -777,7 +777,7 @@
             <button type="button" class="btn ghost small" :aria-pressed="review.original" @click="review.original = !review.original">{{ review.original ? 'Ver con formato' : 'Ver texto original' }}</button>
           </div>
           <pre v-if="review.original" class="doc">{{ review.texto }}</pre>
-          <article v-else class="md" v-html="md(review.texto)"></article>
+          <article v-else class="doc-md" v-html="md(review.texto)"></article>
         </template>
       </div>
       <form v-if="!review.aprobacion || review.aprobacion.estado !== 'aprobada'" class="dialog-foot" @submit.prevent="approve">

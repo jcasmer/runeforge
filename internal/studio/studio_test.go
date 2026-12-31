@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -1009,5 +1010,26 @@ func TestMarkdownRenderer(t *testing.T) {
 	out, err := exec.Command(node, filepath.Join("testdata", "markdown_test.js"), file).CombinedOutput()
 	if err != nil {
 		t.Fatalf("markdown.js: %v\n%s", err, out)
+	}
+}
+
+// TestNoQuasarVisibilityClasses evita usar como clase propia los nombres que
+// Quasar reserva para mostrar u ocultar según el ancho de pantalla: con
+// class="md" el documento desaparecía en pantallas grandes.
+func TestNoQuasarVisibilityClasses(t *testing.T) {
+	reserved := regexp.MustCompile(`(?:^|\s)(xs|sm|md|lg|xl|lt-sm|lt-md|lt-lg|lt-xl|gt-xs|gt-sm|gt-md|gt-lg)(?:\s|$)`)
+	attr := regexp.MustCompile(`class="([^"]*)"`)
+	app, err := fs.ReadFile(Web(), "app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range attr.FindAllStringSubmatch(string(app), -1) {
+		if r := reserved.FindStringSubmatch(m[1]); r != nil {
+			t.Errorf("class=%q usa %q, que Quasar reserva para la visibilidad por pantalla", m[1], r[1])
+		}
+	}
+	css, _ := fs.ReadFile(Web(), "studio.css")
+	if regexp.MustCompile(`\.(xs|sm|md|lg|xl)[\s,:{>.]`).Match(css) {
+		t.Error("studio.css define una clase que Quasar reserva para la visibilidad por pantalla")
 	}
 }
