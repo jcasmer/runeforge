@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -222,5 +223,64 @@ func TestServeResult(t *testing.T) {
 	var e strings.Builder
 	if serveResult(http.ErrServerClosed, &e) != 0 || serveResult(nil, &e) != 0 || serveResult(errors.New("x"), &e) != 1 {
 		t.Fatal("serveResult")
+	}
+}
+
+func TestDoubleClick(t *testing.T) {
+	project := studioProject(t)
+	other := t.TempDir()
+	config := t.TempDir()
+	var opened string
+	env := func(cwd string, pick func(string) string, code int) doubleClickEnv {
+		return doubleClickEnv{
+			cwd: cwd, config: config, pick: pick, stdin: strings.NewReader("\n"),
+			studio: func(root string) int { opened = root; return code },
+		}
+	}
+	never := func(string) string { t.Fatal("no debía preguntar"); return "" }
+
+	var out, errOut strings.Builder
+	if code := doubleClick(env(project, never, 0), &out, &errOut); code != 0 || opened != project {
+		t.Fatalf("la carpeta del .exe con .rune se abre directo: %d %q", code, opened)
+	}
+	if data, _ := os.ReadFile(lastProjectFile(config)); strings.TrimSpace(string(data)) != project {
+		t.Fatalf("se recuerda el último proyecto: %q", data)
+	}
+
+	var suggested string
+	out.Reset()
+	if code := doubleClick(env(other, func(start string) string { suggested = start; return project }, 0), &out, &errOut); code != 0 || suggested != project || !strings.Contains(out.String(), "Elige la carpeta") {
+		t.Fatalf("sin .rune pregunta, sugiriendo el último: %d %q %q", code, suggested, out.String())
+	}
+
+	out.Reset()
+	if code := doubleClick(env(other, func(string) string { return "" }, 0), &out, &errOut); code != 1 || !strings.Contains(out.String(), "Presiona Enter") {
+		t.Fatalf("si cancela, la consola espera: %d %q", code, out.String())
+	}
+	errOut.Reset()
+	if code := doubleClick(env(other, func(string) string { return other }, 0), &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "no tiene la carpeta .rune") {
+		t.Fatalf("una carpeta sin .rune: %d %q", code, errOut.String())
+	}
+	out.Reset()
+	if code := doubleClick(env(project, never, 2), &out, &errOut); code != 2 || !strings.Contains(out.String(), "Presiona Enter") {
+		t.Fatalf("si Studio falla, la consola espera: %d %q", code, out.String())
+	}
+	if launchedByDoubleClick() || pickFolder("x") != "" {
+		t.Fatal("fuera de Windows no hay doble clic")
+	}
+}
+
+func TestExplorerLaunch(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	var out, errOut strings.Builder
+	// La carpeta del binario de pruebas no es un proyecto y fuera de Windows
+	// no hay selector: se explica y la consola espera.
+	code := explorerLaunch(strings.NewReader("\n"), &out, &errOut, func([]string, io.Writer, io.Writer) int {
+		t.Fatal("no debía abrir Studio")
+		return 0
+	})
+	if code != 1 || !strings.Contains(out.String(), "No elegiste ninguna carpeta") {
+		t.Fatalf("%d %q", code, out.String())
 	}
 }

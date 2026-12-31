@@ -63,6 +63,9 @@ func main() {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 && launchedByDoubleClick() {
+		return explorerLaunch(stdin, stdout, stderr, studioCmd)
+	}
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2

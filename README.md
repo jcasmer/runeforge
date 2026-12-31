@@ -208,7 +208,17 @@ El panel también se puede instalar desde el navegador ("Instalar Runeforge Stud
 
 En cada versión, la página de [Releases](https://github.com/jcasmer/runeforge/releases) trae `rune` compilado para Windows, Mac y Linux (amd64 y arm64), con `checksums.txt`. Así no necesitas Go. En Windows, descomprime `rune.exe` en una carpeta de tu `PATH`.
 
-Para tener un acceso directo, crea uno a `rune.exe` con el destino `rune.exe studio E:\Proyectos\app`.
+Con doble clic, `rune.exe` abre Studio:
+- Si la carpeta del ejecutable es un proyecto, abre ese.
+- Si no, pregunta cuál con el selector de carpetas de Windows y recuerda el último que elegiste.
+
+También puedes crear un acceso directo con el destino `rune.exe studio E:\Proyectos\app`.
+
+Los binarios no están firmados. Windows SmartScreen puede advertir la primera vez, y algunos antivirus marcan como sospechosos los programas en Go sin firma (un falso positivo conocido). Si tienes Go, compilarlo en tu máquina evita las dos cosas:
+
+```bash
+go install github.com/jcasmer/runeforge/cmd/rune@latest
+```
 
 Un panel local para ver el flujo: cada historia en su etapa (*pendiente*, *en curso*, *en revisión*, *necesita decisión*, *lista*), el medidor de intentos, el costo y los bloqueos de cada una, y su línea de tiempo. Lee las ramas `feat/ep-…` con `git show`, sin checkout, así que muestra también las corridas que pasan en GitHub. Con `gh` instalado, suma el PR de cada historia. Se actualiza solo.
 
