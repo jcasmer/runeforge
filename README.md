@@ -11,7 +11,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | Nivel | Qué trae | Estado |
 | --- | --- | --- |
 | 2.1 Base y plugin | Manifiesto, skill de estado, contexto para agentes, CI | Hecho |
-| 2.2 Plantillas y validación | Especificaciones y épicas con esquema | Pendiente |
+| 2.2 Plantillas y validación | Especificaciones y épicas con esquema | Hecho |
 | 2.3 Roles, skills y `/feature` | Un subagente por rol y la planeación con aprobaciones | Pendiente |
 | 2.4 Hooks | Controles que no dependen del modelo | Pendiente |
 | 2.5 Flujo automático en GitHub | Issue → PR → revisión → corrección | Pendiente |
@@ -30,6 +30,14 @@ claude --plugin-dir .
 ```
 
 Dentro de la sesión, ejecuta `/runeforge:status`: responde con la versión cargada.
+
+Para validar las épicas e historias de una carpeta `.runeforge`:
+
+```bash
+go run ./cmd/runeforge validate -dir examples/minimal/.runeforge -skills skills
+```
+
+Las plantillas de cada artefacto están en [`templates/`](templates).
 
 ## Desarrollo
 

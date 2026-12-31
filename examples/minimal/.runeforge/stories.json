@@ -1,0 +1,15 @@
+{
+  "historias": [
+    {
+      "id": "EP-01-H1",
+      "epica": "EP-01",
+      "titulo": "La skill status lee la versión del manifiesto",
+      "criterios": [
+        "La respuesta incluye la versión de plugin.json",
+        "SKILL.md no tiene ninguna versión escrita a mano"
+      ],
+      "pasa": true,
+      "intentos": 1
+    }
+  ]
+}
