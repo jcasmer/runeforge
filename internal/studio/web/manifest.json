@@ -1,0 +1,16 @@
+{
+  "name": "Runeforge Studio",
+  "short_name": "Runeforge",
+  "description": "Panel local del flujo de Runeforge: planeación, historias, aprobaciones y métricas.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7fa",
+  "theme_color": "#5246e5",
+  "lang": "es",
+  "icons": [
+    {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"},
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

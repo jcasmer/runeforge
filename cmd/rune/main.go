@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"time"
@@ -51,7 +53,8 @@ Comandos:
   report [-json]             resume el registro de .rune/runs: intentos, bloqueos, costo
   log corrida -historia <id> -execution <archivo>
                              registra costo, duración y turnos de una corrida del agente
-  ui [-addr 127.0.0.1:7777]  abre Runeforge Studio, el panel local del flujo
+  studio [carpeta]           abre Runeforge Studio en una ventana de aplicación (Edge o Chrome)
+  ui [-addr 127.0.0.1:7777]  sirve Runeforge Studio para abrirlo en el navegador
   hook <nombre>              ejecuta un hook de Claude Code (lee el JSON de stdin)
 `
 
@@ -60,6 +63,9 @@ func main() {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 && launchedByDoubleClick() {
+		return explorerLaunch(stdin, stdout, stderr, studioCmd)
+	}
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -96,6 +102,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return logCmd(args[1:], stdout, stderr)
 	case "ui":
 		return uiCmd(args[1:], stdout, stderr)
+	case "studio":
+		return studioCmd(args[1:], stdout, stderr)
 	case "hook":
 		if len(args) != 2 {
 			_, _ = fmt.Fprintf(stderr, "Uso: rune hook <%s>\n", strings.Join(spec.HookNames, "|"))
@@ -487,25 +495,13 @@ func uiCmd(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	srv, err := newUIServer(*addr, *root)
-	if err != nil {
+	if _, err := newUIServer(*addr, *root); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if *fetch > 0 {
-		go func() {
-			for {
-				_, _ = runCmd("git")(*root, "fetch", "--quiet", "--prune", "origin")
-				time.Sleep(*fetch)
-			}
-		}()
-	}
-	_, _ = fmt.Fprintf(stdout, "Runeforge Studio en http://%s  (Ctrl+C para salir)\n", *addr)
-	if err := srv.ListenAndServe(); err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		return 1
-	}
-	return 0
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	return runStudio(ctx, studioOptions{root: *root, addr: *addr, fetch: *fetch, noWindow: true}, stdout, stderr)
 }
 
 // newUIServer arma el servidor del panel. Solo acepta direcciones locales:
@@ -776,7 +772,23 @@ func fuentesCmd(args []string, stdout, stderr io.Writer) int {
 // flagsFirst mueve al principio las banderas con valor (en names) para que
 // flag las lea aunque vengan después de los argumentos: "agregar docs/ -dir x".
 func flagsFirst(args []string, names ...string) []string {
+	return reorderFlags(args, names, nil)
+}
+
+// reorderFlags es flagsFirst con banderas sin valor (bools), como -sin-ventana.
+func reorderFlags(args []string, names, bools []string) []string {
+	isBool := func(a string) bool {
+		for _, n := range bools {
+			if a == "-"+n || a == "--"+n || strings.HasPrefix(a, "-"+n+"=") || strings.HasPrefix(a, "--"+n+"=") {
+				return true
+			}
+		}
+		return false
+	}
 	isFlag := func(a string) (bool, bool) { // es bandera, trae el valor pegado
+		if isBool(a) {
+			return true, true
+		}
 		for _, n := range names {
 			for _, p := range []string{"-" + n, "--" + n} {
 				if a == p {

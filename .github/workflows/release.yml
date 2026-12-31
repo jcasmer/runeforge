@@ -1,0 +1,70 @@
+name: Release
+
+# Publica los binarios de rune cuando una persona sube una etiqueta v*
+# (git tag vX.Y.Z && git push origin vX.Y.Z). La etiqueta tiene que
+# coincidir con la versión de .claude-plugin/plugin.json.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publicar:
+    name: Compilar y publicar
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: La etiqueta coincide con plugin.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(go run ./cmd/rune version)"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::La etiqueta $TAG no coincide con la versión $version de plugin.json."
+            exit 1
+          fi
+
+      - name: Pruebas
+        run: go test ./...
+
+      - name: Compilar
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          mkdir -p dist
+          for target in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
+            os="${target%/*}"; arch="${target#*/}"
+            name="rune_${TAG#v}_${os}_${arch}"
+            bin="rune"; [ "$os" = "windows" ] && bin="rune.exe"
+            mkdir -p "build/$name"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -o "build/$name/$bin" ./cmd/rune
+            cp README.md LICENSE "build/$name/"
+            if [ "$os" = "windows" ]; then
+              (cd build && zip -qr "../dist/$name.zip" "$name")
+            else
+              tar -czf "dist/$name.tar.gz" -C build "$name"
+            fi
+          done
+          (cd dist && sha256sum * > checksums.txt)
+          ls -la dist
+
+      # El token solo vive en este paso.
+      - name: Publicar el release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Runeforge $TAG" --generate-notes --verify-tag

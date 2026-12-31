@@ -939,3 +939,31 @@ func TestServerSources(t *testing.T) {
 		t.Fatalf("panel de solo lectura: %d", rec.Code)
 	}
 }
+
+func TestAppManifest(t *testing.T) {
+	h := Server{Build: func() (State, error) { return State{}, nil }, Files: Web()}.Handler()
+	for path, want := range map[string]string{"/manifest.json": `"display": "standalone"`, "/icon.svg": "<svg", "/icon-192.png": "\x89PNG", "/": `rel="manifest"`} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Host = "127.0.0.1:7777"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: %d", path, rec.Code)
+		}
+	}
+	var m struct {
+		Name  string `json:"name"`
+		Icons []struct {
+			Src string `json:"src"`
+		} `json:"icons"`
+	}
+	data, err := fs.ReadFile(Web(), "manifest.json")
+	if err != nil || json.Unmarshal(data, &m) != nil || m.Name != "Runeforge Studio" || len(m.Icons) != 3 {
+		t.Fatalf("manifiesto: %+v %v", m, err)
+	}
+	for _, ic := range m.Icons {
+		if _, err := fs.Stat(Web(), ic.Src); err != nil {
+			t.Errorf("falta el ícono %s", ic.Src)
+		}
+	}
+}
