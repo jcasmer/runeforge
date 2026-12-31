@@ -338,8 +338,8 @@ func TestNewUIServer(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".rune", "stories.json"), []byte(`{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := newUIServer("127.0.0.1:0", root)
-	if err != nil {
+	srv, hub, err := newUIServer("127.0.0.1:0", root, t.TempDir())
+	if err != nil || hub.Root() == "" {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/state", nil)
@@ -349,7 +349,10 @@ func TestNewUIServer(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"EP-01-H1"`) {
 		t.Fatalf("código %d: %s", rec.Code, rec.Body.String())
 	}
-	if _, err := newUIServer("0.0.0.0:7777", root); err == nil {
+	if _, h, err := newUIServer("127.0.0.1:0", root, "relativa"); err != nil || h.RecentFile != "" {
+		t.Fatalf("una carpeta relativa no guarda recientes: %v %q", err, h.RecentFile)
+	}
+	if _, _, err := newUIServer("0.0.0.0:7777", root, t.TempDir()); err == nil {
 		t.Fatal("una dirección pública debe rechazarse")
 	}
 }

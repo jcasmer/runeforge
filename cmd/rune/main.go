@@ -14,10 +14,12 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/jcasmer/runeforge"
+	"github.com/jcasmer/runeforge/internal/desktop"
 	"github.com/jcasmer/runeforge/internal/fuentes"
 	"github.com/jcasmer/runeforge/internal/hook"
 	"github.com/jcasmer/runeforge/internal/human"
@@ -495,31 +497,71 @@ func uiCmd(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if _, err := newUIServer(*addr, *root); err != nil {
+	if err := checkLocal(*addr); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
+	config, err := os.UserConfigDir()
+	if err != nil {
+		config = os.TempDir()
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	return runStudio(ctx, studioOptions{root: *root, addr: *addr, fetch: *fetch, noWindow: true}, stdout, stderr)
+	return runStudio(ctx, studioOptions{root: *root, addr: *addr, fetch: *fetch, noWindow: true, config: config}, stdout, stderr)
 }
 
-// newUIServer arma el servidor del panel. Solo acepta direcciones locales:
-// el panel muestra el estado del repo y no debe quedar expuesto en la red.
-func newUIServer(addr, root string) (*http.Server, error) {
+// checkLocal rechaza una dirección que no sea de la máquina local: el panel
+// muestra el estado del repo y no debe quedar expuesto en la red.
+func checkLocal(addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil || (host != "127.0.0.1" && host != "localhost" && host != "::1") {
-		return nil, errors.New("rune ui solo escucha en la máquina local: usa 127.0.0.1:<puerto>")
+		return errors.New("rune ui solo escucha en la máquina local: usa 127.0.0.1:<puerto>")
 	}
+	return nil
+}
+
+// newUIServer arma el servidor de Studio: la pantalla de inicio y, si root
+// es un proyecto, ese proyecto abierto. config es la carpeta de
+// configuración del usuario, donde se guardan los proyectos recientes.
+func newUIServer(addr, root, config string) (*http.Server, *studio.Hub, error) {
+	if err := checkLocal(addr); err != nil {
+		return nil, nil, err
+	}
+	token, err := studio.NewToken()
+	if err != nil {
+		return nil, nil, err
+	}
+	hub := &studio.Hub{
+		Files:   studio.Web(),
+		Token:   token,
+		Project: newProjectHandler,
+		Pick:    folderPicker(),
+	}
+	if filepath.IsAbs(config) {
+		// Sin una carpeta de configuración absoluta no se guardan recientes:
+		// una ruta relativa los dejaría en la carpeta donde se corre rune.
+		hub.RecentFile = filepath.Join(config, "runeforge", "recientes.json")
+	}
+	if studio.IsProject(root) {
+		if err := hub.Open(root); err != nil {
+			return nil, nil, err
+		}
+	}
+	return &http.Server{Addr: addr, Handler: hub.Handler(), ReadHeaderTimeout: 5 * time.Second}, hub, nil
+}
+
+// newProjectHandler arma el panel de un proyecto con sus acciones.
+func newProjectHandler(root, token string) http.Handler {
+	return projectServer(root, token).Handler()
+}
+
+// projectServer arma el servidor del panel de un proyecto.
+func projectServer(root, token string) studio.Server {
 	opts := studio.Options{Root: root, Git: runCmd("git")}
 	if _, err := exec.LookPath("gh"); err == nil {
 		opts.GH = runCmd("gh")
 	}
-	token, err := studio.NewToken()
-	if err != nil {
-		return nil, err
-	}
-	handler := studio.Server{
+	return studio.Server{
 		Build:   func() (studio.State, error) { return studio.Build(opts) },
 		Files:   studio.Web(),
 		RuneDir: filepath.Join(root, ".rune"),
@@ -531,8 +573,27 @@ func newUIServer(addr, root string) (*http.Server, error) {
 		Restore: func(id, nombre, motivo, por string) (string, error) {
 			return studio.RestoreOnStoryBranch(opts, id, nombre, motivo, por)
 		},
-	}.Handler()
-	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}, nil
+		Run: func(prompt string) error { return openAgentTerminal(root, prompt, exec.LookPath, execLauncher) },
+	}
+}
+
+// openAgentTerminal abre una terminal en root con Claude Code corriendo
+// prompt. La terminal queda a la vista y Claude Code pide permiso para cada
+// comando, como si la persona lo hubiera escrito.
+func openAgentTerminal(root, prompt string, lookPath func(string) (string, error), launch launcher) error {
+	if _, err := lookPath("claude"); err != nil {
+		return errors.New("no encontré claude en el PATH: instala Claude Code (https://code.claude.com) y vuelve a abrir Studio")
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	name, args, err := desktop.Terminal(runtime.GOOS, abs, []string{"claude", prompt}, lookPath)
+	if err != nil {
+		return err
+	}
+	_, err = launch(name, args)
+	return err
 }
 
 // runCmd devuelve un studio.Runner que ejecuta name con los argumentos dados.

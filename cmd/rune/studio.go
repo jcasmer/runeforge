@@ -11,10 +11,15 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
+	iofs "io/fs"
+
 	"github.com/jcasmer/runeforge/internal/desktop"
+	"github.com/jcasmer/runeforge/internal/studio"
 )
 
 // launcher arranca un programa y devuelve con qué esperar a que termine.
@@ -56,8 +61,19 @@ func studioCmd(args []string, stdout, stderr io.Writer) int {
 	fetch := fs.Duration("fetch", 0, "cada cuánto hacer git fetch para ver las corridas de GitHub (0: nunca)")
 	browser := fs.String("navegador", "", "ruta de Edge, Chrome u otro navegador basado en Chromium")
 	noWindow := fs.Bool("sin-ventana", false, "no abrir ventana: solo el servidor, como rune ui")
-	if err := fs.Parse(reorderFlags(args, []string{"root", "addr", "fetch", "navegador"}, []string{"sin-ventana"})); err != nil {
+	shortcut := fs.Bool("acceso-directo", false, "crea el acceso directo de Runeforge Studio (escritorio y menú Inicio en Windows; menú de aplicaciones en Linux)")
+	if err := fs.Parse(reorderFlags(args, []string{"root", "addr", "fetch", "navegador"}, []string{"sin-ventana", "acceso-directo"})); err != nil {
 		return 2
+	}
+	if *shortcut {
+		exe, err := os.Executable()
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		config, _ := os.UserConfigDir()
+		home, _ := os.UserHomeDir()
+		return createShortcut(runtime.GOOS, exe, config, home, os.Getenv, execLauncherEnv, stdout, stderr)
 	}
 	if fs.NArg() > 1 {
 		_, _ = fmt.Fprintln(stderr, "Uso: rune studio [carpeta del proyecto] [-fetch 60s] [-navegador ruta] [-sin-ventana]")
@@ -91,7 +107,7 @@ func runStudio(ctx context.Context, o studioOptions, stdout, stderr io.Writer) i
 	if addr == "" {
 		addr = "127.0.0.1:0"
 	}
-	srv, err := newUIServer(addr, o.root)
+	srv, _, err := newUIServer(addr, o.root, o.config)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
@@ -197,4 +213,63 @@ func fetchLoop(ctx context.Context, root string, every time.Duration) {
 		case <-t.C:
 		}
 	}
+}
+
+// launcherEnv arranca un programa con variables extra y espera a que termine.
+type launcherEnv func(name string, args, env []string) error
+
+func execLauncherEnv(name string, args, env []string) error {
+	cmd := exec.Command(name, args...)
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// createShortcut crea el acceso directo de Runeforge Studio: abre la pantalla
+// de inicio, con los proyectos recientes.
+func createShortcut(goos, exe, config, home string, getenv func(string) string, run launcherEnv, stdout, stderr io.Writer) int {
+	png, err := iofs.ReadFile(studio.Web(), "icon-192.png")
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	var sc desktop.Shortcut
+	switch goos {
+	case "windows":
+		appData := getenv("APPDATA")
+		if appData == "" {
+			appData = filepath.Join(home, "AppData", "Roaming")
+		}
+		sc = desktop.WindowsShortcut(exe, config, appData, home, png)
+	case "linux":
+		data := getenv("XDG_DATA_HOME")
+		if data == "" {
+			data = filepath.Join(home, ".local", "share")
+		}
+		if sc, err = desktop.LinuxShortcut(exe, config, data, png); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+	default:
+		_, _ = fmt.Fprintln(stderr, "En este sistema todavía no se crea el acceso directo: abre Studio con `rune studio`.")
+		return 1
+	}
+	if err := sc.WriteFiles(); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if sc.Name != "" {
+		if err := run(sc.Name, sc.Args, sc.Env); err != nil {
+			_, _ = fmt.Fprintf(stderr, "no se pudo crear el acceso directo: %v\n", err)
+			return 1
+		}
+	}
+	_, _ = fmt.Fprintln(stdout, "Acceso directo de Runeforge Studio creado:")
+	for _, w := range sc.Where {
+		_, _ = fmt.Fprintf(stdout, "  %s\n", w)
+	}
+	return 0
 }

@@ -46,6 +46,9 @@ type Server struct {
 	Decide func(id, decision, motivo, por string) (string, error)
 	// Restore vuelve una historia a un checkpoint. Sin él, no se ofrece.
 	Restore func(id, nombre, motivo, por string) (string, error)
+	// Run abre una terminal en el proyecto con el agente corriendo prompt
+	// (por ejemplo "/rune:historia EP-01-H2"). Sin él, no se ofrece.
+	Run func(prompt string) error
 }
 
 // NewToken genera el secreto de una sesión del panel.
@@ -66,6 +69,7 @@ func (s Server) Handler() http.Handler {
 	mux.HandleFunc("/api/approve", s.approve)
 	mux.HandleFunc("/api/decide", s.decide)
 	mux.HandleFunc("/api/restore", s.restore)
+	mux.HandleFunc("/api/ejecutar", s.execute)
 	mux.HandleFunc("/api/fuentes/subir", s.uploadSource)
 	mux.HandleFunc("/api/fuentes/ruta", s.sourcePath)
 	mux.HandleFunc("/api/fuentes/preparar", s.prepareSources)
@@ -117,6 +121,7 @@ func (s Server) stateJSON() ([]byte, error) {
 		return nil, err
 	}
 	st.Token = s.Token
+	st.Ejecutar = s.Run != nil
 	return json.Marshal(st)
 }
 
@@ -144,11 +149,17 @@ func (s Server) doc(w http.ResponseWriter, r *http.Request) {
 // sitio no puede leer el token ni mandar JSON sin un preflight que el panel
 // no autoriza.
 func (s Server) allowWrite(w http.ResponseWriter, r *http.Request) bool {
+	return checkWrite(w, r, s.Token, s.RuneDir != "")
+}
+
+// checkWrite es la revisión de allowWrite con el token dado: también la usa
+// la pantalla de inicio, que no tiene un proyecto abierto.
+func checkWrite(w http.ResponseWriter, r *http.Request, token string, writable bool) bool {
 	fail := func(code int, msg string) bool {
 		writeJSON(w, code, map[string]string{"error": msg})
 		return false
 	}
-	if s.Token == "" || s.RuneDir == "" {
+	if token == "" || !writable {
 		return fail(http.StatusForbidden, "este panel es de solo lectura")
 	}
 	if r.Method != http.MethodPost {
@@ -161,7 +172,7 @@ func (s Server) allowWrite(w http.ResponseWriter, r *http.Request) bool {
 	if err != nil || origin.Host == "" || origin.Host != r.Host {
 		return fail(http.StatusForbidden, "la acción debe venir del propio panel")
 	}
-	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Rune-Token")), []byte(s.Token)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Rune-Token")), []byte(token)) != 1 {
 		return fail(http.StatusForbidden, "token de sesión inválido: recarga el panel")
 	}
 	return true
@@ -250,8 +261,11 @@ func (s Server) restore(w http.ResponseWriter, r *http.Request) {
 }
 
 func stageTitle(etapa string) string {
-	if etapa == "prd" {
+	switch etapa {
+	case "prd":
 		return "PRD"
+	case "fuentes":
+		return "Fuentes"
 	}
 	return "Arquitectura"
 }

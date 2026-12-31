@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -186,7 +188,7 @@ func TestStudioNoWindowAndArgs(t *testing.T) {
 	var out, errOut syncBuf
 	done := make(chan int)
 	go func() {
-		done <- runStudio(ctx, studioOptions{root: root, noWindow: true, fetch: time.Hour}, &out, &errOut)
+		done <- runStudio(ctx, studioOptions{root: root, noWindow: true, fetch: time.Hour, config: t.TempDir()}, &out, &errOut)
 	}()
 	waitURL(t, &out)
 	cancel()
@@ -227,60 +229,133 @@ func TestServeResult(t *testing.T) {
 }
 
 func TestDoubleClick(t *testing.T) {
-	project := studioProject(t)
-	other := t.TempDir()
-	config := t.TempDir()
 	var opened string
-	env := func(cwd string, pick func(string) string, code int) doubleClickEnv {
-		return doubleClickEnv{
-			cwd: cwd, config: config, pick: pick, stdin: strings.NewReader("\n"),
-			studio: func(root string) int { opened = root; return code },
-		}
+	var out strings.Builder
+	env := func(code int) doubleClickEnv {
+		return doubleClickEnv{cwd: "/carpeta", stdin: strings.NewReader("\n"), studio: func(root string) int { opened = root; return code }}
 	}
-	never := func(string) string { t.Fatal("no debía preguntar"); return "" }
-
-	var out, errOut strings.Builder
-	if code := doubleClick(env(project, never, 0), &out, &errOut); code != 0 || opened != project {
-		t.Fatalf("la carpeta del .exe con .rune se abre directo: %d %q", code, opened)
-	}
-	if data, _ := os.ReadFile(lastProjectFile(config)); strings.TrimSpace(string(data)) != project {
-		t.Fatalf("se recuerda el último proyecto: %q", data)
-	}
-
-	var suggested string
-	out.Reset()
-	if code := doubleClick(env(other, func(start string) string { suggested = start; return project }, 0), &out, &errOut); code != 0 || suggested != project || !strings.Contains(out.String(), "Elige la carpeta") {
-		t.Fatalf("sin .rune pregunta, sugiriendo el último: %d %q %q", code, suggested, out.String())
-	}
-
-	out.Reset()
-	if code := doubleClick(env(other, func(string) string { return "" }, 0), &out, &errOut); code != 1 || !strings.Contains(out.String(), "Presiona Enter") {
-		t.Fatalf("si cancela, la consola espera: %d %q", code, out.String())
-	}
-	errOut.Reset()
-	if code := doubleClick(env(other, func(string) string { return other }, 0), &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "no tiene la carpeta .rune") {
-		t.Fatalf("una carpeta sin .rune: %d %q", code, errOut.String())
+	if code := doubleClick(env(0), &out); code != 0 || opened != "/carpeta" || strings.Contains(out.String(), "Presiona Enter") {
+		t.Fatalf("abre Studio en la carpeta del ejecutable: %d %q %q", code, opened, out.String())
 	}
 	out.Reset()
-	if code := doubleClick(env(project, never, 2), &out, &errOut); code != 2 || !strings.Contains(out.String(), "Presiona Enter") {
+	if code := doubleClick(env(2), &out); code != 2 || !strings.Contains(out.String(), "Presiona Enter") {
 		t.Fatalf("si Studio falla, la consola espera: %d %q", code, out.String())
 	}
-	if launchedByDoubleClick() || pickFolder("x") != "" {
-		t.Fatal("fuera de Windows no hay doble clic")
+	if launchedByDoubleClick() || pickFolder("x") != "" || folderPicker() != nil {
+		t.Fatal("fuera de Windows no hay doble clic ni selector")
 	}
 }
 
 func TestExplorerLaunch(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
 	var out, errOut strings.Builder
-	// La carpeta del binario de pruebas no es un proyecto y fuera de Windows
-	// no hay selector: se explica y la consola espera.
-	code := explorerLaunch(strings.NewReader("\n"), &out, &errOut, func([]string, io.Writer, io.Writer) int {
-		t.Fatal("no debía abrir Studio")
+	var got []string
+	code := explorerLaunch(strings.NewReader("\n"), &out, &errOut, func(args []string, _ io.Writer, _ io.Writer) int {
+		got = args
 		return 0
 	})
-	if code != 1 || !strings.Contains(out.String(), "No elegiste ninguna carpeta") {
-		t.Fatalf("%d %q", code, out.String())
+	if code != 0 || len(got) != 1 || got[0] == "" {
+		t.Fatalf("abre Studio en la carpeta del ejecutable: %d %v", code, got)
+	}
+}
+
+func TestCreateShortcut(t *testing.T) {
+	home, config := t.TempDir(), t.TempDir()
+	var ran string
+	var env []string
+	run := func(name string, args, e []string) error { ran, env = name, e; return nil }
+	getenv := func(string) string { return "" }
+	var out, errOut strings.Builder
+	if code := createShortcut("windows", `C:\tools\rune.exe`, config, home, getenv, run, &out, &errOut); code != 0 || ran != "powershell" || !strings.Contains(strings.Join(env, " "), `RUNE_EXE=C:\tools\rune.exe`) || !strings.Contains(out.String(), "Runeforge Studio.lnk") {
+		t.Fatalf("Windows: %d %s %v %q %q", code, ran, env, out.String(), errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(config, "runeforge", "runeforge.ico")); err != nil {
+		t.Fatal("el ícono queda en la configuración")
+	}
+	fail := func(string, []string, []string) error { return errors.New("sin PowerShell") }
+	if code := createShortcut("windows", "rune.exe", config, home, getenv, fail, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "sin PowerShell") {
+		t.Fatalf("un error de PowerShell: %d %q", code, errOut.String())
+	}
+	out.Reset()
+	if code := createShortcut("linux", "/usr/bin/rune", config, home, getenv, fail, &out, &errOut); code != 0 || !strings.Contains(out.String(), filepath.Join(home, ".local", "share", "applications", "runeforge-studio.desktop")) {
+		t.Fatalf("Linux: %d %q %q", code, out.String(), errOut.String())
+	}
+	if code := createShortcut("linux", `/a"b`, config, home, getenv, run, &out, &errOut); code != 1 {
+		t.Fatal("ruta con comillas")
+	}
+	errOut.Reset()
+	if code := createShortcut("darwin", "/x", config, home, getenv, run, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "todavía no") {
+		t.Fatalf("Mac: %d %q", code, errOut.String())
+	}
+}
+
+func TestOpenAgentTerminal(t *testing.T) {
+	var name string
+	var args []string
+	launch := func(n string, a []string) (func() error, error) { name, args = n, a; return nil, nil }
+	found := func(n string) (string, error) { return "/bin/" + n, nil }
+	if err := openAgentTerminal(t.TempDir(), "/rune:historia EP-01-H1", found, launch); err != nil || name == "" || !strings.Contains(strings.Join(args, " "), "/rune:historia EP-01-H1") {
+		t.Fatalf("%v %s %v", err, name, args)
+	}
+	missing := func(n string) (string, error) { return "", errors.New("no") }
+	if err := openAgentTerminal(t.TempDir(), "/rune:historia EP-01-H1", missing, launch); err == nil || !strings.Contains(err.Error(), "instala Claude Code") {
+		t.Fatalf("sin claude: %v", err)
+	}
+}
+
+func TestExecLauncherEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("usa sh")
+	}
+	if err := execLauncherEnv("sh", []string{"-c", `test "$RUNE_X" = uno`}, []string{"RUNE_X=uno"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := execLauncherEnv("sh", []string{"-c", "echo mal >&2; exit 3"}, nil); err == nil || !strings.Contains(err.Error(), "mal") {
+		t.Fatalf("el error lleva la salida: %v", err)
+	}
+}
+
+func TestNewProjectHandler(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".rune"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := newProjectHandler(root, "token")
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/state", nil)
+	req.Host = "127.0.0.1"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ejecutar":true`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestProjectServerActions(t *testing.T) {
+	root := t.TempDir()
+	s := projectServer(root, "token")
+	if s.Who() == "" {
+		t.Error("siempre hay alguien")
+	}
+	if _, err := s.Decide("EP-01-H1", "reintentar", "motivo", "ana"); err == nil {
+		t.Error("decidir sin repositorio")
+	}
+	if _, err := s.Restore("EP-01-H1", "c1", "motivo", "ana"); err == nil {
+		t.Error("volver sin repositorio")
+	}
+}
+
+func TestStudioShortcutFlag(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("escribe el .desktop de Linux")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	var out, errOut strings.Builder
+	if code := studioCmd([]string{"-acceso-directo"}, &out, &errOut); code != 0 {
+		t.Fatalf("%d %q", code, errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(home, ".local", "share", "applications", "runeforge-studio.desktop")); err != nil {
+		t.Fatal(err)
 	}
 }
