@@ -653,7 +653,7 @@ func skillsCmd(args []string, stdout, stderr io.Writer) int {
 
 // fuentesCmd agrupa la recolección desde la terminal: lo mismo que Studio.
 func fuentesCmd(args []string, stdout, stderr io.Writer) int {
-	const usage = `Uso: rune fuentes <subcomando> [-dir .rune]
+	const usage = `Uso: rune fuentes <subcomando> [argumentos] [-dir .rune]
   listar                       rutas declaradas, bandeja y resultado de preparar
   subir <archivo>...           copia archivos a la bandeja (.rune/entrada, fuera de git)
   agregar <ruta|mcp:conector>  declara una fuente en project.yaml
@@ -669,7 +669,8 @@ func fuentesCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("fuentes "+sub, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dir := fs.String("dir", ".rune", "carpeta .rune del proyecto")
-	if err := fs.Parse(args[1:]); err != nil {
+	// -dir puede ir antes o después de las rutas.
+	if err := fs.Parse(flagsFirst(args[1:], "dir")); err != nil {
 		return 2
 	}
 	rest := fs.Args()
@@ -772,6 +773,43 @@ func fuentesCmd(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
+// flagsFirst mueve al principio las banderas con valor (en names) para que
+// flag las lea aunque vengan después de los argumentos: "agregar docs/ -dir x".
+func flagsFirst(args []string, names ...string) []string {
+	isFlag := func(a string) (bool, bool) { // es bandera, trae el valor pegado
+		for _, n := range names {
+			for _, p := range []string{"-" + n, "--" + n} {
+				if a == p {
+					return true, false
+				}
+				if strings.HasPrefix(a, p+"=") {
+					return true, true
+				}
+			}
+		}
+		return false, false
+	}
+	var flags, rest []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			rest = append(rest, args[i:]...)
+			break
+		}
+		ok, inline := isFlag(a)
+		switch {
+		case !ok:
+			rest = append(rest, a)
+		case inline || i+1 >= len(args):
+			flags = append(flags, a)
+		default:
+			flags = append(flags, a, args[i+1])
+			i++
+		}
+	}
+	return append(flags, rest...)
+}
+
 func printManifest(w io.Writer, m fuentes.Manifest) {
 	listos, rechazados := 0, 0
 	for _, f := range m.Archivos {
@@ -794,6 +832,9 @@ func printManifest(w io.Writer, m fuentes.Manifest) {
 	}
 	for _, c := range m.Conectores {
 		_, _ = fmt.Fprintf(w, "  · %s (lo lee el analista con el conector, si está disponible)\n", c)
+	}
+	for _, src := range m.SinConfirmar {
+		_, _ = fmt.Fprintf(w, "  ! %s está en project.yaml pero nadie la declaró: no se lee hasta que corras `rune fuentes agregar %s`\n", src, src)
 	}
 }
 

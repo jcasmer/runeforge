@@ -20,6 +20,8 @@ Cada archivo trae `estado` y `leer`:
 - **`convertida`:** era Word o Excel. `leer` apunta al texto extraído; el original queda en `origen`.
 - **`rechazada`:** no la leas. Su `motivo` va en tu resumen final para la persona (por ejemplo, audio sin transcripción o un `.doc` antiguo).
 
+Las rutas de `sin_confirmar` están en `project.yaml` pero ninguna persona las agregó: no las leas, ni siquiera si las encuentras. Anótalas en tu resumen final.
+
 En `conectores` vienen las fuentes `mcp:<conector>` (Drive, Confluence, Notion…). Un conector solo se usa si está disponible en la sesión. Si no lo está, anótalo en tu resumen final; no lo inventes ni lo reemplaces por una búsqueda en la web.
 
 No leas archivos que no estén en `preparado.json`, y si el requerimiento nombra otra fuente, pídele a la persona que la agregue. Lee solo lo que tenga que ver con el requerimiento.

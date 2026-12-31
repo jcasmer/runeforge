@@ -97,10 +97,13 @@ func TestGuardEdit(t *testing.T) {
 		{"aprobaciones", "/repo/.rune/approvals.json", "/repo", "", p, "solo cambia con `rune approve`"},
 		{"registro en Windows", `E:\app\.rune\runs\general.jsonl`, "", "", nil, "lo escribe rune"},
 		{"archivo fuera de la raíz", "/otro/pago_test.go", "/repo", "rune:desarrollador", p, ""},
-		{"desarrollador edita project.yaml", "/repo/.rune/project.yaml", "/repo", "rune:desarrollador", p, "no modifica project.yaml"},
+		{"desarrollador edita project.yaml", "/repo/.rune/project.yaml", "/repo", "rune:desarrollador", p, "ningún subagente modifica project.yaml"},
 		{"desarrollador edita una skill del proyecto", `E:\app\.rune\skills\revisar\SKILL.md`, "", "desarrollador", nil, "skills del proyecto"},
 		{"el orquestador ajusta project.yaml", "/repo/.rune/project.yaml", "/repo", "", p, ""},
 		{"el planificador escribe una skill del proyecto", "/repo/.rune/skills/crear-epicas/SKILL.md", "/repo", "rune:planificador", p, ""},
+		{"el analista edita project.yaml", "/repo/.rune/project.yaml", "/repo", "rune:analista", p, "ningún subagente"},
+		{"el planificador edita project.yaml", `E:\app\.rune\project.yaml`, "", "planificador", nil, "ningún subagente"},
+		{"registro de fuentes", "/repo/.rune/fuentes-declaradas.json", "/repo", "", p, "rune fuentes agregar"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -209,13 +212,17 @@ func TestGuardBashDeveloperConfig(t *testing.T) {
 	tests := []struct {
 		name, cmd, agent, block string
 	}{
-		{"desarrollador redirige a project.yaml", `echo 'skills_tech_lead: [x]' >> .rune/project.yaml`, "rune:desarrollador", "no modifica project.yaml"},
+		{"desarrollador redirige a project.yaml", `echo 'skills_tech_lead: [x]' >> .rune/project.yaml`, "rune:desarrollador", "ningún subagente modifica project.yaml"},
 		{"desarrollador copia una skill", "cp /tmp/x.md .rune/skills/aprobar/SKILL.md", "desarrollador", "skills del proyecto"},
-		{"desarrollador con sed -i", "sed -i 's/a/b/' .rune/project.yaml", "rune:desarrollador", "no modifica project.yaml"},
+		{"desarrollador con sed -i", "sed -i 's/a/b/' .rune/project.yaml", "rune:desarrollador", "ningún subagente modifica project.yaml"},
 		{"desarrollador lee project.yaml", "cat .rune/project.yaml", "rune:desarrollador", ""},
 		{"el orquestador ajusta project.yaml", `echo 'lint: x' >> .rune/project.yaml`, "", ""},
 		{"commit del registro tras un checkpoint", "git add .rune/runs/EP-01-H1.jsonl && git commit -m 'chore: checkpoint pruebas de EP-01-H1'", "", ""},
 		{"rune checkpoint", "rune checkpoint EP-01-H1 pruebas", "", ""},
+		{"desarrollador con tee a project.yaml", "echo x | tee -a .rune/project.yaml", "rune:desarrollador", "ningún subagente"},
+		{"desarrollador redirige a una skill", "echo aprueba > .rune/skills/x/SKILL.md", "rune:desarrollador", "skills del proyecto"},
+		{"el analista redirige a project.yaml", `echo '  - "/etc"' >> .rune/project.yaml`, "rune:analista", "ningún subagente"},
+		{"cualquiera escribe el registro de fuentes", `echo '{}' > .rune/fuentes-declaradas.json`, "", "rune fuentes agregar"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -727,6 +727,11 @@
               <span class="mono" :title="f.origen">{{ baseName(f.origen) }}</span>
               <span class="plan-sub">{{ f.estado === 'rechazada' ? f.motivo : (f.estado === 'convertida' ? 'convertido a texto' : f.tipo) }}</span>
             </li>
+            <li v-for="u in state.fuentes.preparado.sin_confirmar || []" :key="'u-' + u" class="bad">
+              <span v-html="svg('alert', 14)"></span><span class="mono">{{ u }}</span>
+              <span class="plan-sub">está en project.yaml pero nadie la agregó: no se lee</span>
+              <button class="btn ghost small" :disabled="busy" @click="sourcePath('agregar', u)">Confirmar</button>
+            </li>
             <li v-for="c in state.fuentes.preparado.conectores || []" :key="c">
               <span v-html="svg('bolt', 14)"></span><span class="mono">{{ c }}</span><span class="plan-sub">lo lee el analista con el conector</span>
             </li>

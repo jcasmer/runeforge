@@ -133,6 +133,20 @@ func write(t *testing.T, path string, data []byte) {
 	}
 }
 
+// declare escribe project.yaml con esas fuentes y las confirma, como si una
+// persona las hubiera agregado con rune fuentes agregar.
+func declare(t *testing.T, runeDir string, srcs ...string) {
+	t.Helper()
+	yaml := "fuentes:\n"
+	rec := []string{}
+	for _, s := range srcs {
+		yaml += "  - \"" + s + "\"\n"
+		rec = append(rec, `"`+strings.ReplaceAll(s, `\`, `\\`)+`"`)
+	}
+	write(t, filepath.Join(runeDir, "project.yaml"), []byte(yaml))
+	write(t, filepath.Join(runeDir, RecordFile), []byte(`{"fuentes":[`+strings.Join(rec, ",")+`]}`))
+}
+
 func TestPrepare(t *testing.T) {
 	root, runeDir := project(t)
 	inbox := filepath.Join(runeDir, InboxDir)
@@ -146,7 +160,7 @@ func TestPrepare(t *testing.T) {
 	write(t, filepath.Join(root, "docs", "api.md"), []byte("# API"))
 	write(t, filepath.Join(root, "docs", ".oculto", "x.md"), []byte("no"))
 	write(t, filepath.Join(root, "notas.txt"), []byte("notas"))
-	write(t, filepath.Join(runeDir, "project.yaml"), []byte("fuentes:\n  - \"docs/\"\n  - \"notas.txt\"\n  - \"mcp:google-drive\"\n"))
+	declare(t, runeDir, "docs/", "notas.txt", "mcp:google-drive")
 
 	m, err := Prepare(root, runeDir)
 	if err != nil {
@@ -209,7 +223,7 @@ func TestPrepare(t *testing.T) {
 
 func TestPrepareErrors(t *testing.T) {
 	root, runeDir := project(t)
-	write(t, filepath.Join(runeDir, "project.yaml"), []byte("fuentes:\n  - \"no-existe/\"\n"))
+	declare(t, runeDir, "no-existe/")
 	if _, err := Prepare(root, runeDir); err == nil || !strings.Contains(err.Error(), "no existe") {
 		t.Fatalf("fuente que no existe: %v", err)
 	}
@@ -222,7 +236,7 @@ func TestPrepareErrors(t *testing.T) {
 	for i := 0; i <= MaxFiles; i++ {
 		write(t, filepath.Join(runeDir, InboxDir, fmt.Sprintf("doc-%03d.md", i)), []byte("x"))
 	}
-	if _, err := Prepare(root, runeDir); err == nil || !strings.Contains(err.Error(), "el máximo es") {
+	if _, err := Prepare(root, runeDir); err == nil || !strings.Contains(err.Error(), "más de 200 archivos") {
 		t.Fatalf("demasiados archivos: %v", err)
 	}
 	if m, err := LoadManifest(t.TempDir()); m != nil || err != nil {
@@ -385,7 +399,7 @@ func TestPrepareEdges(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "suelto.md"), filepath.Join(a, "enlace.md")); err != nil {
 		t.Skip("sin enlaces simbólicos")
 	}
-	write(t, filepath.Join(runeDir, "project.yaml"), []byte("fuentes:\n  - \"a\"\n  - \"b\"\n  - \"libro.xlsx\"\n  - \"app.exe\"\n  - \"grande.pdf\"\n  - \""+filepath.Join(root, "suelto.md")+"\"\n"))
+	declare(t, runeDir, "a", "b", "libro.xlsx", "app.exe", "grande.pdf", filepath.Join(root, "suelto.md"))
 	m, err := Prepare(root, runeDir)
 	if err != nil {
 		t.Fatal(err)
@@ -410,5 +424,59 @@ func TestPrepareEdges(t *testing.T) {
 	}
 	if rejectReason("excel-antiguo") == "" || !strings.Contains(rejectReason("video"), "transcripción") {
 		t.Error("motivos")
+	}
+}
+
+func TestUnconfirmedSources(t *testing.T) {
+	root, runeDir := project(t)
+	write(t, filepath.Join(root, "docs", "api.md"), []byte("# API"))
+	write(t, filepath.Join(root, "secreto", "claves.txt"), []byte("x"))
+	if _, err := AddSource(root, runeDir, "docs/"); err != nil {
+		t.Fatal(err)
+	}
+	// Alguien escribe una ruta a mano en project.yaml, sin pasar por rune.
+	write(t, filepath.Join(runeDir, "project.yaml"), []byte("fuentes:\n  - \"docs/\"\n  - \"secreto/\"\n"))
+	m, err := Prepare(root, runeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Archivos) != 1 || filepath.Base(m.Archivos[0].Origen) != "api.md" || strings.Join(m.SinConfirmar, ",") != "secreto/" {
+		t.Fatalf("una ruta sin confirmar no se lee: %+v", m)
+	}
+	// Una persona la confirma agregándola.
+	if _, err := AddSource(root, runeDir, "secreto/"); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := Prepare(root, runeDir); len(m.Archivos) != 2 || len(m.SinConfirmar) != 0 {
+		t.Fatalf("confirmada, sí se lee: %+v", m)
+	}
+	if _, err := RemoveSource(runeDir, "secreto/"); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := Confirmed(runeDir); strings.Join(c, ",") != "docs/" {
+		t.Fatalf("quitar la saca del registro: %v", c)
+	}
+	write(t, filepath.Join(runeDir, RecordFile), []byte(`{"fuentes":[],"otra":1}`))
+	if _, err := Prepare(root, runeDir); err == nil {
+		t.Fatal("un registro fuera del esquema es un error")
+	}
+	if _, err := AddSource(root, runeDir, "docs/"); err == nil {
+		t.Fatal("agregar con el registro roto")
+	}
+}
+
+func TestDeclaredSymlink(t *testing.T) {
+	root, runeDir := project(t)
+	write(t, filepath.Join(root, "real", "a.md"), []byte("x"))
+	if err := os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "enlace")); err != nil {
+		t.Skip("sin enlaces simbólicos")
+	}
+	declare(t, runeDir, "enlace")
+	if _, err := Prepare(root, runeDir); err == nil || !strings.Contains(err.Error(), "enlace simbólico") {
+		t.Fatalf("una ruta declarada que es un enlace se rechaza: %v", err)
+	}
+	declare(t, runeDir, "real/")
+	if m, err := Prepare(root, runeDir); err != nil || len(m.Archivos) != 1 {
+		t.Fatalf("la ruta real sí: %+v %v", m, err)
 	}
 }

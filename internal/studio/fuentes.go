@@ -118,5 +118,9 @@ func (s Server) prepareSources(w http.ResponseWriter, r *http.Request) {
 			listos++
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"mensaje": fmt.Sprintf("%d archivo(s) listos para leer, %d rechazado(s)", listos, rechazados)})
+	msg := fmt.Sprintf("%d archivo(s) listos para leer, %d rechazado(s)", listos, rechazados)
+	if n := len(m.SinConfirmar); n > 0 {
+		msg += fmt.Sprintf(", %d sin confirmar: agrégalas aquí para que se lean", n)
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"mensaje": msg})
 }

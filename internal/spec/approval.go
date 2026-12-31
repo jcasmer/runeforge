@@ -121,12 +121,33 @@ func docHash(runeDir, etapa string) (string, string, error) {
 
 // Approve registra que por aprobó la versión actual del documento de etapa.
 func Approve(runeDir, etapa, por, nota string, now time.Time) (Approval, error) {
-	if strings.TrimSpace(por) == "" {
-		return Approval{}, errors.New("falta quién aprueba")
-	}
 	file, hash, err := docHash(runeDir, etapa)
 	if err != nil {
 		return Approval{}, err
+	}
+	return approveHash(runeDir, etapa, file, hash, por, nota, now)
+}
+
+// ApproveFiles aprueba una etapa de carpeta con el hash de los archivos que
+// ya se revisaron, no con una lectura nueva: lo aprobado es exactamente lo
+// que se revisó.
+func ApproveFiles(runeDir, etapa string, files map[string][]byte, por, nota string, now time.Time) (Approval, error) {
+	file, ok := Stages[etapa]
+	if !ok {
+		return Approval{}, unknownStage(etapa)
+	}
+	if !strings.HasSuffix(file, "/") {
+		return Approval{}, fmt.Errorf("la etapa %s aprueba un archivo, no una carpeta", etapa)
+	}
+	if len(files) == 0 {
+		return Approval{}, fmt.Errorf(".rune/%s está vacía", file)
+	}
+	return approveHash(runeDir, etapa, file, HashFiles(files), por, nota, now)
+}
+
+func approveHash(runeDir, etapa, file, hash, por, nota string, now time.Time) (Approval, error) {
+	if strings.TrimSpace(por) == "" {
+		return Approval{}, errors.New("falta quién aprueba")
 	}
 	list, err := loadApprovals(runeDir)
 	if err != nil {
