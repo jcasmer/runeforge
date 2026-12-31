@@ -1,0 +1,14 @@
+{
+  "historias": [
+    {
+      "id": "EP-01-H1",
+      "epica": "EP-01",
+      "titulo": "Qué hace esta historia, en una línea",
+      "criterios": [
+        "Criterio verificable"
+      ],
+      "pasa": false,
+      "intentos": 0
+    }
+  ]
+}
