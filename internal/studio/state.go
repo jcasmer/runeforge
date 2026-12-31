@@ -1,0 +1,329 @@
+// Package studio arma el estado del panel de Runeforge Studio (rune ui) a
+// partir del repo: historias, épicas, ramas de cada historia, su registro y,
+// si hay gh, sus PRs.
+//
+// Solo lee. El estado de una corrida en GitHub se ve con git fetch y git show
+// sobre la rama de la historia, sin hacer checkout.
+package studio
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jcasmer/runeforge/internal/runlog"
+	"github.com/jcasmer/runeforge/internal/spec"
+)
+
+// Stage es la etapa de una historia en el tablero.
+type Stage string
+
+// Etapas, en el orden del tablero.
+const (
+	StagePending  Stage = "pendiente"
+	StageWorking  Stage = "en_curso"
+	StageReview   Stage = "en_revision"
+	StageDecision Stage = "decision"
+	StageDone     Stage = "lista"
+)
+
+// Stages es el orden de las columnas del tablero.
+var Stages = []Stage{StagePending, StageWorking, StageReview, StageDecision, StageDone}
+
+// Runner ejecuta un comando en dir y devuelve su salida estándar. Se inyecta
+// para probar sin git ni gh reales.
+type Runner func(dir string, args ...string) (string, error)
+
+// PR es lo que el panel muestra del PR de una historia.
+type PR struct {
+	Number   int      `json:"number"`
+	URL      string   `json:"url"`
+	State    string   `json:"state"` // OPEN, MERGED o CLOSED
+	IsDraft  bool     `json:"isDraft"`
+	Labels   []string `json:"labels"`
+	HeadRef  string   `json:"-"`
+	Decision bool     `json:"-"`
+}
+
+// StoryView es una historia con todo lo que el panel muestra de ella.
+type StoryView struct {
+	ID        string             `json:"id"`
+	Epica     string             `json:"epica"`
+	Titulo    string             `json:"titulo"`
+	Criterios []string           `json:"criterios"`
+	Pasa      bool               `json:"pasa"`
+	Intentos  int                `json:"intentos"`
+	Stage     Stage              `json:"etapa"`
+	Branch    string             `json:"rama,omitempty"`
+	PR        *PR                `json:"pr,omitempty"`
+	Eventos   []runlog.Event     `json:"eventos"`
+	Resumen   runlog.StoryReport `json:"resumen"`
+}
+
+// EpicView es una épica para el tablero.
+type EpicView struct {
+	ID     string `json:"id"`
+	Titulo string `json:"titulo"`
+}
+
+// State es todo lo que el panel necesita.
+type State struct {
+	Proyecto    string        `json:"proyecto"`
+	RamaActual  string        `json:"rama_actual,omitempty"`
+	Epicas      []EpicView    `json:"epicas"`
+	Historias   []StoryView   `json:"historias"`
+	Etapas      []Stage       `json:"etapas"`
+	Reporte     runlog.Report `json:"reporte"`
+	GitHub      bool          `json:"github"`
+	Avisos      []string      `json:"avisos"`
+	Actualizado time.Time     `json:"actualizado"`
+}
+
+// Options configura Build.
+type Options struct {
+	Root string // raíz del proyecto (donde está .rune)
+	Git  Runner // obligatorio
+	GH   Runner // opcional: sin gh no hay PRs
+	Now  func() time.Time
+}
+
+// Build arma el estado del proyecto. Un problema con una historia se reporta
+// como aviso; solo falla si no puede leer .rune/stories.json.
+func Build(o Options) (State, error) {
+	now := time.Now
+	if o.Now != nil {
+		now = o.Now
+	}
+	st := State{
+		Proyecto:    filepath.Base(absOr(o.Root)),
+		Etapas:      Stages,
+		Epicas:      []EpicView{},
+		Historias:   []StoryView{},
+		Avisos:      []string{},
+		Actualizado: now().UTC(),
+	}
+	runeDir := filepath.Join(o.Root, ".rune")
+
+	data, err := os.ReadFile(filepath.Join(runeDir, "stories.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		st.Avisos = append(st.Avisos, "No hay .rune/stories.json todavía: corre /rune:feature para planear.")
+		st.Reporte = runlog.Summarize(nil)
+		return st, nil
+	}
+	if err != nil {
+		return st, err
+	}
+	stories, err := spec.ParseStories(data)
+	if err != nil {
+		return st, fmt.Errorf(".rune/stories.json: %w", err)
+	}
+
+	st.Epicas = loadEpics(runeDir, &st.Avisos)
+	if out, err := o.Git(o.Root, "symbolic-ref", "--short", "HEAD"); err == nil {
+		st.RamaActual = strings.TrimSpace(out)
+	}
+	branches := storyBranches(o)
+	prs := map[string]*PR{}
+	if o.GH != nil {
+		var err error
+		if prs, err = loadPRs(o); err != nil {
+			st.Avisos = append(st.Avisos, "No se pudieron leer los PRs con gh: "+err.Error())
+		} else {
+			st.GitHub = true
+		}
+	}
+
+	var all []runlog.Event
+	for _, s := range stories {
+		v := StoryView{ID: s.ID, Epica: s.Epica, Titulo: s.Titulo, Criterios: s.Criterios, Pasa: s.Pasa, Intentos: s.Intentos, Eventos: []runlog.Event{}}
+		branch := "feat/" + strings.ToLower(s.ID)
+		ref, hasBranch := branches[branch]
+		if hasBranch {
+			v.Branch = ref
+			if fresh, ok := storyFromBranch(o, runeDir, ref, branch == st.RamaActual, s.ID, &st.Avisos); ok {
+				v.Pasa, v.Intentos = fresh.Pasa, fresh.Intentos
+			}
+			v.Eventos = eventsFromBranch(o, runeDir, ref, branch == st.RamaActual, s.ID, &st.Avisos)
+		}
+		v.PR = prs[branch]
+		v.Stage = stageOf(v.Pasa, v.Intentos, hasBranch, v.PR)
+		all = append(all, v.Eventos...)
+		st.Historias = append(st.Historias, v)
+	}
+
+	// Los eventos fuera de una historia (general.jsonl) del árbol de trabajo.
+	if general, err := os.ReadFile(filepath.Join(runeDir, runlog.Dir, runlog.General+".jsonl")); err == nil {
+		if events, err := runlog.Parse(general); err == nil {
+			all = append(all, events...)
+		} else {
+			st.Avisos = append(st.Avisos, "general.jsonl: "+err.Error())
+		}
+	}
+
+	st.Reporte = runlog.Summarize(all)
+	byID := map[string]runlog.StoryReport{}
+	for _, r := range st.Reporte.Historias {
+		byID[r.Historia] = r
+	}
+	for i := range st.Historias {
+		if r, ok := byID[st.Historias[i].ID]; ok {
+			st.Historias[i].Resumen = r
+		} else {
+			st.Historias[i].Resumen = runlog.StoryReport{Historia: st.Historias[i].ID, Bloqueos: map[string]int{}}
+		}
+	}
+	return st, nil
+}
+
+// stageOf decide la columna de una historia. El orden importa: una historia
+// que pasó está lista aunque tenga un PR abierto.
+func stageOf(pasa bool, intentos int, hasBranch bool, pr *PR) Stage {
+	switch {
+	case pasa || (pr != nil && pr.State == "MERGED"):
+		return StageDone
+	case intentos >= spec.MaxIntentos || (pr != nil && pr.Decision):
+		return StageDecision
+	case pr != nil && pr.State == "OPEN":
+		return StageReview
+	case hasBranch || intentos > 0:
+		return StageWorking
+	default:
+		return StagePending
+	}
+}
+
+// storyBranches devuelve las ramas feat/... por nombre corto. Si existe la
+// rama local y la de origin, usa la local: es donde trabaja la persona.
+func storyBranches(o Options) map[string]string {
+	out, err := o.Git(o.Root, "for-each-ref", "--format=%(refname:short)", "refs/heads/feat/", "refs/remotes/origin/feat/")
+	if err != nil {
+		return map[string]string{}
+	}
+	refs := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		ref := strings.TrimSpace(line)
+		if ref == "" {
+			continue
+		}
+		name := strings.TrimPrefix(ref, "origin/")
+		if _, ok := refs[name]; ok && strings.HasPrefix(ref, "origin/") {
+			continue
+		}
+		refs[name] = ref
+	}
+	return refs
+}
+
+// readRef lee un archivo de la rama: del árbol de trabajo si es la rama
+// actual (así se ve lo que aún no tiene commit), o con git show si no.
+func readRef(o Options, runeDir, ref string, current bool, rel string) ([]byte, error) {
+	if current {
+		return os.ReadFile(filepath.Join(runeDir, filepath.FromSlash(rel)))
+	}
+	out, err := o.Git(o.Root, "show", ref+":.rune/"+rel)
+	if err != nil {
+		return nil, os.ErrNotExist
+	}
+	return []byte(out), nil
+}
+
+func storyFromBranch(o Options, runeDir, ref string, current bool, id string, avisos *[]string) (spec.Story, bool) {
+	data, err := readRef(o, runeDir, ref, current, "stories.json")
+	if err != nil {
+		return spec.Story{}, false
+	}
+	stories, err := spec.ParseStories(data)
+	if err != nil {
+		*avisos = append(*avisos, fmt.Sprintf("%s: stories.json inválido: %v", ref, err))
+		return spec.Story{}, false
+	}
+	for _, s := range stories {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return spec.Story{}, false
+}
+
+func eventsFromBranch(o Options, runeDir, ref string, current bool, id string, avisos *[]string) []runlog.Event {
+	data, err := readRef(o, runeDir, ref, current, runlog.Dir+"/"+id+".jsonl")
+	if err != nil {
+		return []runlog.Event{}
+	}
+	events, err := runlog.Parse(data)
+	if err != nil {
+		*avisos = append(*avisos, fmt.Sprintf("%s: registro de %s inválido: %v", ref, id, err))
+		return []runlog.Event{}
+	}
+	sort.SliceStable(events, func(i, j int) bool { return events[i].Fecha.Before(events[j].Fecha) })
+	return events
+}
+
+func loadEpics(runeDir string, avisos *[]string) []EpicView {
+	paths, _ := filepath.Glob(filepath.Join(runeDir, "epics", "*.md"))
+	sort.Strings(paths)
+	epics := []EpicView{}
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		e, err := spec.ParseEpic(data)
+		if err != nil {
+			*avisos = append(*avisos, filepath.Base(p)+": "+err.Error())
+			continue
+		}
+		epics = append(epics, EpicView{ID: e.ID, Titulo: e.Titulo})
+	}
+	return epics
+}
+
+// loadPRs lee los PRs de las ramas de historia con gh.
+func loadPRs(o Options) (map[string]*PR, error) {
+	out, err := o.GH(o.Root, "pr", "list", "--state", "all", "--limit", "200", "--json", "number,url,state,isDraft,headRefName,labels")
+	if err != nil {
+		return nil, err
+	}
+	var raw []struct {
+		Number      int    `json:"number"`
+		URL         string `json:"url"`
+		State       string `json:"state"`
+		IsDraft     bool   `json:"isDraft"`
+		HeadRefName string `json:"headRefName"`
+		Labels      []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
+	}
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
+		return nil, fmt.Errorf("respuesta de gh inválida: %w", err)
+	}
+	prs := map[string]*PR{}
+	// gh lista primero los más recientes: se queda con el último PR de cada
+	// rama.
+	for _, r := range raw {
+		if _, ok := prs[r.HeadRefName]; ok || !strings.HasPrefix(r.HeadRefName, "feat/") {
+			continue
+		}
+		pr := &PR{Number: r.Number, URL: r.URL, State: r.State, IsDraft: r.IsDraft, HeadRef: r.HeadRefName, Labels: []string{}}
+		for _, l := range r.Labels {
+			pr.Labels = append(pr.Labels, l.Name)
+			if l.Name == "needs-decision" {
+				pr.Decision = true
+			}
+		}
+		prs[r.HeadRefName] = pr
+	}
+	return prs, nil
+}
+
+func absOr(p string) string {
+	if a, err := filepath.Abs(p); err == nil {
+		return a
+	}
+	return p
+}

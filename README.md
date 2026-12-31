@@ -17,6 +17,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.5 Flujo automático en GitHub | Issue → PR → revisión → corrección | Hecho |
 | 2.6 Registro y métricas | Reporte de cada corrida | Hecho |
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
+| 2.8 Runeforge Studio | Panel local para ver y aprobar el flujo | En curso: el panel para ver está hecho |
 
 ## Instalación
 
@@ -108,9 +109,25 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune review check rune-review.md` | Lee el veredicto de una revisión: 0 aprobada, 1 con hallazgos, 2 si no hay veredicto válido |
 | `rune report [-json]` | Resume el registro: por historia, si pasó, intentos, bloqueos por hook, costo, duración y turnos |
 | `rune log corrida -historia <id> -execution <archivo>` | Registra el costo, la duración y los turnos de una corrida (lo usan los workflows) |
+| `rune ui [-addr] [-fetch 60s]` | Abre Runeforge Studio, el panel local del flujo |
 | `rune hook <nombre>` | Lo llama Claude Code; no se usa a mano |
 
 Cada proyecto declara en `.rune/project.yaml` sus comandos de prueba, lint, cobertura y formato, las herramientas que necesita y los patrones de sus archivos de prueba. Así Runeforge funciona igual con Go, Python o TypeScript.
+
+## Runeforge Studio
+
+```bash
+rune ui                 # http://localhost:7777
+rune ui -fetch 60s      # además, trae las ramas de GitHub cada minuto
+```
+
+Un panel local para ver el flujo: cada historia en su etapa (*pendiente*, *en curso*, *en revisión*, *necesita decisión*, *lista*), el medidor de intentos, el costo y los bloqueos de cada una, y su línea de tiempo. Lee las ramas `feat/ep-…` con `git show`, sin checkout, así que muestra también las corridas que pasan en GitHub. Con `gh` instalado, suma el PR de cada historia. Se actualiza solo.
+
+![Tablero de Runeforge Studio](docs/studio-tablero.png)
+
+![Detalle de una historia](docs/studio-historia.png)
+
+Vue y Quasar van embebidos en el binario: funciona sin internet y sin compilar nada. Solo escucha en tu máquina y solo lee.
 
 ## Registro y métricas
 
