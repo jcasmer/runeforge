@@ -3,6 +3,7 @@ package runlog
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,10 @@ func TestParse(t *testing.T) {
 		{"checkpoint", `{"fecha":"2026-12-31T10:00:00Z","historia":"EP-01-H1","tipo":"checkpoint","nombre":"intento-2","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, 1, ""},
 		{"checkpoint con commit corto", `{"fecha":"2026-12-31T10:00:00Z","tipo":"checkpoint","nombre":"pruebas","commit":"abc123"}`, 0, "commit completo"},
 		{"checkpoint con nombre inválido", `{"fecha":"2026-12-31T10:00:00Z","tipo":"checkpoint","nombre":"Intento 2","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, 0, "nombre válido"},
+		{"skills", `{"fecha":"2026-12-31T10:00:00Z","historia":"EP-01-H1","tipo":"skills","etapa":"qa","skills":["go-testing"]}`, 1, ""},
+		{"skills de una etapa de planeación", `{"fecha":"2026-12-31T10:00:00Z","tipo":"skills","etapa":"tech-lead"}`, 1, ""},
+		{"skills con etapa desconocida", `{"fecha":"2026-12-31T10:00:00Z","tipo":"skills","etapa":"ux","skills":["a"]}`, 0, "etapa desconocida"},
+		{"skills con nombre inválido", `{"fecha":"2026-12-31T10:00:00Z","tipo":"skills","etapa":"qa","skills":["../x"]}`, 0, "skill inválido"},
 		{"restauración sin motivo", `{"fecha":"2026-12-31T10:00:00Z","tipo":"restauracion","nombre":"pruebas","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","por":"Juan"}`, 0, "necesita el motivo"},
 		{"decisión sin motivo", `{"fecha":"2026-12-31T10:00:00Z","tipo":"decision","decision":"replanear","por":"Juan"}`, 0, "necesita la decisión, el motivo"},
 		{"error en la segunda línea", `{"fecha":"2026-12-31T10:00:00Z","tipo":"corrida"}
@@ -222,7 +227,7 @@ func TestCorridaFromExecution(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := CorridaFromExecution("EP-01-H1", []byte(tt.data))
 			checkErr(t, err, tt.wantErr)
-			if got != tt.want {
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("evento %+v, se esperaba %+v", got, tt.want)
 			}
 		})
@@ -234,5 +239,27 @@ func TestValidCheckpointName(t *testing.T) {
 		if got := ValidCheckpointName(n); got != want {
 			t.Errorf("ValidCheckpointName(%q) = %t", n, got)
 		}
+	}
+}
+
+func TestSummarizeSkills(t *testing.T) {
+	events := []Event{
+		{Tipo: TipoSkills, Etapa: "planificador", Skills: []string{"crear-epicas"}},
+		{Tipo: TipoSkills, Etapa: "ba"},
+		{Historia: "EP-01-H1", Tipo: TipoSkills, Etapa: "qa", Skills: []string{"go-testing"}},
+		{Historia: "EP-01-H1", Tipo: TipoSkills, Etapa: "qa", Skills: []string{"go-testing", "go-hexagonal"}},
+	}
+	rep := Summarize(events)
+	if got := strings.Join(rep.Historias[0].Skills["qa"], ","); got != "go-testing,go-hexagonal" {
+		t.Fatalf("queda la última vez que corrió la etapa: %q", got)
+	}
+	md := rep.Markdown()
+	for _, want := range []string{"Skills por etapa:", "- Planeación: ba (ninguna); planificador (crear-epicas)", "- EP-01-H1: qa (go-testing, go-hexagonal)"} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("falta %q en:\n%s", want, md)
+		}
+	}
+	if md := Summarize(events[:1]).Markdown(); !strings.Contains(md, "Planeación") {
+		t.Fatalf("solo con planeación también hay reporte:\n%s", md)
 	}
 }

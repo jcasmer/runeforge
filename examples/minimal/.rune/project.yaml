@@ -25,3 +25,6 @@ pruebas: ["*_test.go", "testdata/"]
 
 # Ramas donde nadie hace push directo: solo entran por PR.
 ramas_protegidas: [main]
+
+# Skills por etapa: el tech lead revisa siempre la seguridad.
+skills_tech_lead: [security-review]

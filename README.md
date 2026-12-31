@@ -18,6 +18,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.6 Registro y métricas | Reporte de cada corrida | Hecho |
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
 | 2.8 Runeforge Studio | Panel local para ver y aprobar el flujo | En curso: ver, aprobar, decidir y checkpoints hechos |
+| 2.9 Skills por etapa | Cada etapa con sus skills, también propias del proyecto | En curso: skills por etapa hechas |
 
 ## Instalación
 
@@ -91,6 +92,24 @@ Para activar la revisión en tu repo (lo hace una persona con permisos de admini
 
 Skills de stack: `go-hexagonal`, `go-practices`, `go-testing`, `postgres-migrations`, `vue-quasar` y `security-review`.
 
+### Skills por etapa
+
+Cada épica asigna skills a su desarrollo. Además, `.rune/project.yaml` puede darle skills a cualquier etapa, también a las de la planeación:
+
+```yaml
+skills_analista: [recolectar-docs]
+skills_planificador: [crear-epicas]
+skills_tech_lead: [security-review]
+```
+
+Las claves son `skills_analista`, `skills_ba`, `skills_arquitecto`, `skills_planificador`, `skills_qa`, `skills_desarrollador` y `skills_tech_lead`; todas son opcionales. QA, el desarrollador y el tech lead reciben también las skills de la épica de su historia.
+
+- **Skills propias:** van en `.rune/skills/<nombre>/SKILL.md` y entran al catálogo junto con las del plugin, para las etapas y para las épicas. No pueden llamarse igual que una del plugin ni ser skills de flujo.
+- **Las decide el proyecto, no el modelo:** `rune validate` revisa que cada skill exista. Antes de delegar, el flujo ejecuta `rune skills <etapa>` y le pasa al subagente exactamente esas skills. El comando deja en el registro qué skills recibió cada etapa, y `rune report` y Studio lo muestran. Así se pueden comparar corridas.
+- **Para personalizar la planeación**, crea `.rune/project.yaml` antes de `/rune:feature`, aunque solo tenga las claves `skills_*`. La planeación lo completa después con los comandos del proyecto.
+
+![Skills por etapa en la planeación de Runeforge Studio](docs/studio-skills.png)
+
 ## CLI
 
 ```bash
@@ -109,6 +128,7 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune review check rune-review.md` | Lee el veredicto de una revisión: 0 aprobada, 1 con hallazgos, 2 si no hay veredicto válido |
 | `rune report [-json]` | Resume el registro: por historia, si pasó, intentos, bloqueos por hook, costo, duración y turnos |
 | `rune log corrida -historia <id> -execution <archivo>` | Registra el costo, la duración y los turnos de una corrida (lo usan los workflows) |
+| `rune skills <etapa> [-historia <id>]` | Lista las skills de una etapa (de `project.yaml` y, en QA, desarrollo y revisión, de la épica) con su ruta, y lo registra |
 | `rune approve <prd\|arquitectura>` | Aprueba la versión actual del documento (solo una persona; dentro de Claude Code está bloqueado) |
 | `rune approval status <etapa>` | 0 aprobada, 1 falta, 3 venció porque el documento cambió |
 | `rune story decide <id> <decisión> -motivo "…"` | `otro-intento`, `replanear`, `descartar` o `reactivar` (solo una persona) |

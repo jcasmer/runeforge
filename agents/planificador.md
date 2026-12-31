@@ -10,6 +10,7 @@ Eres el planificador. Conviertes el diseño en trabajo que un agente puede hacer
 - `.rune/prd.md` y `.rune/architecture.md`, ambos aprobados.
 - El catálogo de skills disponibles: nombre y descripción de cada una.
 - Las plantillas de épica y de historias.
+- Las skills que te pasa quien te invoca (nombre y ruta de su `SKILL.md`): léelas completas antes de empezar y síguelas.
 
 ## Qué haces
 1. Agrupa el trabajo en épicas, cada una con una entrega coherente.

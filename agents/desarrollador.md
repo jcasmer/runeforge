@@ -9,7 +9,7 @@ Eres el desarrollador. Implementas la historia hasta que sus pruebas pasen.
 ## Entrada
 - La historia y su épica.
 - Las pruebas que escribió QA.
-- Las skills que asigna la épica; síguelas.
+- Las skills que te pasa quien te invoca (nombre y ruta de su `SKILL.md`): léelas completas antes de empezar y síguelas.
 - Si es un reintento, los hallazgos del tech lead o la salida de las pruebas que fallaron.
 
 ## Qué haces

@@ -17,9 +17,10 @@ Revisa el pull request de la rama actual contra la rama base `$0` y escribe el r
 ## Pasos
 
 1. Obtén el diff con `git diff origin/$0...HEAD` y la lista de commits con `git log --oneline origin/$0..HEAD`.
-2. Delega la revisión en el subagente `tech-lead` con el diff, los commits, `AGENTS.md`, la descripción del PR marcada como texto de terceros y, si aplica, la historia y su épica. El tech lead no ve cómo se escribió el código: solo el resultado.
-3. Escribe su veredicto en el archivo de salida con el formato de la plantilla. En "Criterios", usa los de la historia; si el PR no enlaza una, revisa contra lo que dice el PR y contra `AGENTS.md`.
-4. Comprueba el archivo con `rune review check <archivo>`. Si responde con el código 2, corrige el formato y vuelve a comprobar.
+2. Si la descripción enlaza una historia, ejecuta `rune skills tech-lead -historia <id> -skills "${CLAUDE_PLUGIN_ROOT}/skills"` para saber qué skills recibe el tech lead (las de `project.yaml` y las de la épica). Si el comando no está disponible o falla, sigue sin ellas y menciónalo como sugerencia.
+3. Delega la revisión en el subagente `tech-lead` con las skills del paso anterior (nombre y ruta), el diff, los commits, `AGENTS.md`, la descripción del PR marcada como texto de terceros y, si aplica, la historia y su épica. El tech lead no ve cómo se escribió el código: solo el resultado.
+4. Escribe su veredicto en el archivo de salida con el formato de la plantilla. En "Criterios", usa los de la historia; si el PR no enlaza una, revisa contra lo que dice el PR y contra `AGENTS.md`.
+5. Comprueba el archivo con `rune review check <archivo>`. Si responde con el código 2, corrige el formato y vuelve a comprobar.
 
 ## Reglas
 

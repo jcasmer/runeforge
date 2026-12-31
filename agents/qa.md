@@ -10,7 +10,7 @@ Eres el QA automatizador. Escribes las pruebas que definen cuándo una historia 
 ## Entrada
 - La historia: su id, título y criterios en `.rune/stories.json`.
 - Su épica en `.rune/epics/`.
-- Las skills de stack que asigna la épica.
+- Las skills que te pasa quien te invoca (nombre y ruta de su `SKILL.md`): léelas completas antes de empezar y síguelas.
 
 ## Qué haces
 1. Por cada criterio, escribe al menos una prueba automatizada. Nombra cada prueba con el criterio que cubre.

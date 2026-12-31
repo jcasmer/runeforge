@@ -18,6 +18,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/jcasmer/runeforge/internal/spec"
 )
 
 // Tipos de evento.
@@ -29,6 +31,7 @@ const (
 	TipoDecision     = "decision"     // una persona decidió sobre la historia
 	TipoCheckpoint   = "checkpoint"   // un punto al que se puede volver
 	TipoRestauracion = "restauracion" // una persona volvió a un checkpoint
+	TipoSkills       = "skills"       // las skills que recibió una etapa
 )
 
 // General es el archivo de los eventos que no son de una historia.
@@ -53,13 +56,16 @@ type Event struct {
 	Por        string    `json:"por,omitempty"`
 	Nombre     string    `json:"nombre,omitempty"` // nombre del checkpoint
 	Commit     string    `json:"commit,omitempty"` // commit del checkpoint
+	Etapa      string    `json:"etapa,omitempty"`  // etapa que recibió las skills
+	Skills     []string  `json:"skills,omitempty"` // skills de la etapa
 }
 
-var tipos = map[string]bool{TipoIntento: true, TipoBloqueo: true, TipoGate: true, TipoCorrida: true, TipoDecision: true, TipoCheckpoint: true, TipoRestauracion: true}
+var tipos = map[string]bool{TipoIntento: true, TipoBloqueo: true, TipoGate: true, TipoCorrida: true, TipoDecision: true, TipoCheckpoint: true, TipoRestauracion: true, TipoSkills: true}
 
 var (
 	checkpointName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	commitSHA      = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	skillName      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 )
 
 // ValidCheckpointName dice si nombre sirve para un checkpoint: minúsculas,
@@ -83,10 +89,23 @@ func (e Event) Validate() error {
 		return errors.New("un checkpoint necesita un nombre válido y el commit completo")
 	case e.Tipo == TipoRestauracion && (e.Motivo == "" || e.Por == ""):
 		return errors.New("volver a un checkpoint necesita el motivo y quién lo hizo")
+	case e.Tipo == TipoSkills && !spec.ValidEtapa(e.Etapa):
+		return fmt.Errorf("etapa desconocida %q", e.Etapa)
+	case e.Tipo == TipoSkills && !validSkills(e.Skills):
+		return errors.New("nombre de skill inválido")
 	case e.CostoUSD < 0 || e.DuracionMS < 0 || e.Turnos < 0:
 		return errors.New("costo, duración y turnos no pueden ser negativos")
 	}
 	return nil
+}
+
+func validSkills(skills []string) bool {
+	for _, s := range skills {
+		if !skillName.MatchString(s) {
+			return false
+		}
+	}
+	return true
 }
 
 // maxMotivo limita el motivo de un bloqueo: el registro se guarda en el repo

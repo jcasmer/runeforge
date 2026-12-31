@@ -76,7 +76,7 @@ jobs:
           prompt: "/rune:revisar-pr ${{ github.event.pull_request.base.ref }} rune-review.md"
           claude_args: >-
             --max-turns 80
-            --allowedTools "Read,Grep,Glob,Write,Agent,Task,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(rune review check:*),Bash(rune story status:*)"
+            --allowedTools "Read,Grep,Glob,Write,Agent,Task,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(rune review check:*),Bash(rune story status:*),Bash(rune skills:*)"
 
       # Si no hay veredicto, la sesión del agente queda como artefacto por 7
       # días para ver por qué paró (el log de la Action la oculta). Solo

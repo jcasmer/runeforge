@@ -21,6 +21,8 @@ type StoryReport struct {
 	CostoUSD   float64        `json:"costo_usd"`
 	DuracionMS int64          `json:"duracion_ms"`
 	Turnos     int            `json:"turnos"`
+	// Skills que recibió cada etapa en la última vez que corrió.
+	Skills map[string][]string `json:"skills,omitempty"`
 }
 
 // Report es el resumen de todo el registro.
@@ -29,12 +31,15 @@ type Report struct {
 	General   map[string]int `json:"bloqueos_generales"`
 	Total     StoryReport    `json:"total"`
 	Pasaron   int            `json:"historias_pasadas"`
+	// Skills que recibió cada etapa de la planeación.
+	Planeacion map[string][]string `json:"skills_planeacion,omitempty"`
 }
 
 // Summarize agrupa los eventos por historia.
 func Summarize(events []Event) Report {
 	by := map[string]*StoryReport{}
 	general := map[string]int{}
+	planeacion := map[string][]string{}
 	get := func(id string) *StoryReport {
 		r, ok := by[id]
 		if !ok {
@@ -46,6 +51,9 @@ func Summarize(events []Event) Report {
 
 	for _, e := range events {
 		if e.Historia == "" {
+			if e.Tipo == TipoSkills {
+				planeacion[e.Etapa] = e.Skills
+			}
 			if e.Tipo == TipoBloqueo || e.Tipo == TipoGate {
 				general[e.Hook]++
 			}
@@ -64,6 +72,11 @@ func Summarize(events []Event) Report {
 			r.Gates++
 		case TipoDecision:
 			r.Decisiones++
+		case TipoSkills:
+			if r.Skills == nil {
+				r.Skills = map[string][]string{}
+			}
+			r.Skills[e.Etapa] = e.Skills
 		case TipoCorrida:
 			r.Corridas++
 			r.CostoUSD += e.CostoUSD
@@ -92,13 +105,16 @@ func Summarize(events []Event) Report {
 	for h, n := range general {
 		rep.Total.Bloqueos[h] += n
 	}
+	if len(planeacion) > 0 {
+		rep.Planeacion = planeacion
+	}
 	sort.Slice(rep.Historias, func(i, j int) bool { return rep.Historias[i].Historia < rep.Historias[j].Historia })
 	return rep
 }
 
 // Markdown escribe el reporte como tabla.
 func (r Report) Markdown() string {
-	if len(r.Historias) == 0 && len(r.General) == 0 {
+	if len(r.Historias) == 0 && len(r.General) == 0 && len(r.Planeacion) == 0 {
 		return "No hay registros todavía. Se crean al correr /rune:historia.\n"
 	}
 	var b strings.Builder
@@ -120,6 +136,18 @@ func (r Report) Markdown() string {
 	if len(r.General) > 0 {
 		fmt.Fprintf(&b, "\nBloqueos fuera de una historia: %s\n", bloqueos(r.General))
 	}
+	var lines []string
+	if len(r.Planeacion) > 0 {
+		lines = append(lines, "- Planeación: "+skillsText(r.Planeacion))
+	}
+	for _, s := range r.Historias {
+		if len(s.Skills) > 0 {
+			lines = append(lines, "- "+s.Historia+": "+skillsText(s.Skills))
+		}
+	}
+	if len(lines) > 0 {
+		b.WriteString("\nSkills por etapa:\n" + strings.Join(lines, "\n") + "\n")
+	}
 	return b.String()
 }
 
@@ -129,6 +157,25 @@ func (r Report) JSON() ([]byte, error) {
 		r.Historias = []StoryReport{}
 	}
 	return json.MarshalIndent(r, "", "  ")
+}
+
+// skillsText escribe las skills por etapa en una línea, con las etapas
+// ordenadas: "planificador (crear-epicas), qa (go-testing)".
+func skillsText(m map[string][]string) string {
+	etapas := make([]string, 0, len(m))
+	for e := range m {
+		etapas = append(etapas, e)
+	}
+	sort.Strings(etapas)
+	parts := make([]string, len(etapas))
+	for i, e := range etapas {
+		list := "ninguna"
+		if len(m[e]) > 0 {
+			list = strings.Join(m[e], ", ")
+		}
+		parts[i] = fmt.Sprintf("%s (%s)", e, list)
+	}
+	return strings.Join(parts, "; ")
 }
 
 func bloqueos(m map[string]int) string {

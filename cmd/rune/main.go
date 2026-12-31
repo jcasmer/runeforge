@@ -39,6 +39,8 @@ Comandos:
   checkpoint list <id>       lista los checkpoints de una historia
   checkpoint restore <id> <nombre> -motivo "…"
                              vuelve la historia a un checkpoint con un commit nuevo
+  skills <etapa> [-historia <id>]
+                             lista las skills de una etapa (project.yaml y la épica) y lo registra
   approve <prd|arquitectura> aprueba la versión actual del documento
   approval status <etapa>    0 aprobada, 1 falta, 3 venció porque el documento cambió
   cover -min <N> <perfil>    falla si la cobertura de un perfil de Go queda bajo N
@@ -78,6 +80,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return review(args[1:], stdout, stderr)
 	case "checkpoint":
 		return checkpointCmd(args[1:], stdout, stderr)
+	case "skills":
+		return skillsCmd(args[1:], stdout, stderr)
 	case "approve":
 		return approveCmd(args[1:], stdout, stderr)
 	case "approval":
@@ -573,6 +577,48 @@ func storyDecide(args []string, stdout, stderr io.Writer) int {
 		estado = story.Estado
 	}
 	_, _ = fmt.Fprintf(stdout, "%s (%s)\nIntentos: %d de %d. Estado: %s.\n", msg, decision, story.Intentos, story.Tope(), estado)
+	return 0
+}
+
+// skillsCmd imprime las skills de una etapa, una por línea con su ruta
+// (nombre<TAB>ruta), para que el flujo se las pase al subagente. Deja en el
+// registro qué skills recibió la etapa.
+func skillsCmd(args []string, stdout, stderr io.Writer) int {
+	const usage = "Uso: rune skills <etapa> [-historia <id>] [-dir .rune] [-skills <catálogo del plugin>]\n"
+	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
+	}
+	etapa := args[0]
+	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	historia := fs.String("historia", "", "historia (obligatoria en qa, desarrollador y tech-lead)")
+	dir := fs.String("dir", ".rune", "carpeta .rune del proyecto")
+	defSkills := "skills"
+	if root := os.Getenv("CLAUDE_PLUGIN_ROOT"); root != "" {
+		defSkills = filepath.Join(root, "skills")
+	}
+	skillsDir := fs.String("skills", defSkills, "catálogo de skills del plugin")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	skills, err := spec.ResolveStageSkills(*dir, *skillsDir, etapa, *historia)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	names := make([]string, 0, len(skills))
+	for _, s := range skills {
+		names = append(names, s.Nombre)
+		_, _ = fmt.Fprintf(stdout, "%s\t%s\n", s.Nombre, s.Ruta)
+	}
+	if len(skills) == 0 {
+		_, _ = fmt.Fprintf(stderr, "La etapa %s no tiene skills asignadas.\n", etapa)
+	}
+	e := runlog.Event{Historia: *historia, Tipo: runlog.TipoSkills, Etapa: etapa, Skills: names}
+	if err := runlog.Append(*dir, e); err != nil {
+		_, _ = fmt.Fprintf(stderr, "aviso: no se pudo registrar: %v\n", err)
+	}
 	return 0
 }
 

@@ -16,7 +16,7 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 | `hooks/` | `hooks.json`: conecta los eventos de Claude Code con `rune hook` |
 | `internal/hook/` | Los hooks `guard-bash`, `guard-edit`, `format` y `gate` |
 | `templates/` | Plantillas de contexto, PRD, arquitectura, épica, revisión, historias, `project.yaml` y `github/` (workflows y plantilla de issue que copia `rune init -github`) |
-| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`/`status`/`id`, `cover`, `review check`, `report`, `log corrida`, `approve`, `approval status`, `story decide`, `checkpoint`, `ui` y `hook` |
+| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`/`status`/`id`, `cover`, `review check`, `report`, `log corrida`, `approve`, `approval status`, `story decide`, `checkpoint`, `skills`, `ui` y `hook` |
 | `internal/spec/` | Lectura y validación de épicas, historias y `project.yaml`; `doctor` y `story mark` |
 | `internal/human/` | Acciones de una persona: aprobar una etapa, decidir sobre una historia y volver a un checkpoint, aplicadas en la rama `feat/<id>` de la historia (`OnStoryBranch`); también guarda y lee checkpoints. Las usan la CLI y Studio |
 | `internal/runlog/` | Registro de cada corrida (`.rune/runs/<historia>.jsonl`) y `rune report` |
@@ -49,6 +49,7 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - El registro de `.rune/runs/` lo escribe `rune` (story mark, hooks, workflows), un archivo por historia y con esquema estricto. Ningún agente lo edita: `guard-edit` y `guard-bash` lo bloquean, también las redirecciones de `rune` hacia él y `rune log`, que solo usan los workflows.
 - Cada proyecto declara sus comandos y herramientas en `.rune/project.yaml`; ningún rol tiene comandos de un lenguaje escritos a mano.
 - Rol y skill no son lo mismo: el rol (subagente) dice quién trabaja; la skill, con qué conocimiento. Una épica solo asigna skills de conocimiento.
+- `project.yaml` asigna skills a cada etapa con `skills_<etapa>` (opcionales), y un proyecto puede tener skills propias en `.rune/skills/`. `rune validate` revisa que existan. Los flujos le pasan a cada subagente lo que imprime `rune skills <etapa>`, nunca una lista armada por el modelo, y el comando lo deja en el registro.
 - Las skills de flujo llevan `disable-model-invocation: true`: solo corren cuando una persona las llama.
 - Los hooks bloquean, sin preguntarle al modelo: push a una rama protegida, push forzado, `gh pr merge`, editar `stories.json`, escribir un secreto, que el desarrollador edite las pruebas de QA y que termine con pruebas, lint o cobertura en rojo. El campo `hooks` de una épica solo acepta nombres del catálogo.
 - Cada rol declara sus herramientas en `tools`; una prueba revisa que los roles de solo lectura no tengan `Edit` y que el tech lead no pueda editar.

@@ -9,6 +9,7 @@ Eres el analista técnico. Describes lo que existe hoy; no diseñas ni propones 
 ## Entrada
 - El requerimiento, tal como llegó.
 - La plantilla de contexto que te indica quien te invoca.
+- Las skills que te pasa quien te invoca (nombre y ruta de su `SKILL.md`): léelas completas antes de empezar y síguelas.
 
 ## Qué haces
 1. Ubica en el código las partes que toca el requerimiento. Cita rutas concretas.

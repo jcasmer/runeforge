@@ -16,6 +16,9 @@ type Project struct {
 	Herramientas    []string // ejecutables que deben estar instalados
 	Pruebas         []string // patrones de los archivos de prueba
 	RamasProtegidas []string // ramas donde nadie hace push directo
+	// Skills por etapa (skills_<etapa>), además de las de la épica en las
+	// etapas de historia. Opcional.
+	Skills map[string][]string
 }
 
 var projectKeys = map[string]bool{
@@ -33,7 +36,7 @@ func ParseProject(data []byte) (Project, []error) {
 	var errs []error
 	var unknown []string
 	for k := range fields {
-		if !projectKeys[k] {
+		if !projectKeys[k] && !isStageKey(k) {
 			unknown = append(unknown, k)
 		}
 	}
@@ -75,6 +78,10 @@ func ParseProject(data []byte) (Project, []error) {
 	p.Herramientas = list("herramientas")
 	p.Pruebas = list("pruebas")
 	p.RamasProtegidas = list("ramas_protegidas")
+
+	stages, serrs := parseStageSkills(fields)
+	p.Skills = stages
+	errs = append(errs, serrs...)
 
 	if p.Format != "" && !strings.Contains(p.Format, "{archivo}") {
 		errs = append(errs, fmt.Errorf("\"format\" debe incluir {archivo}, que se reemplaza por la ruta editada"))
