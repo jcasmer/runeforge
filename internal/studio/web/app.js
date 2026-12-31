@@ -212,7 +212,7 @@
       };
 
       const openReview = async (step) => {
-        review.value = { etapa: step.id, titulo: step.titulo, texto: "", nota: "", error: "", cargando: true, aprobacion: step.aprobacion };
+        review.value = { etapa: step.id, titulo: step.titulo, texto: "", nota: "", error: "", cargando: true, aprobacion: step.aprobacion, original: false };
         try {
           const res = await fetch(`api/doc?etapa=${encodeURIComponent(step.id)}`);
           review.value.texto = res.ok ? await res.text() : "";
@@ -460,7 +460,7 @@
       return {
         state, error, live, view, query, epic, selectedId, selected, now, dark,
         columns, totals, maxCost, toggleTheme, epicTitle, blocks, stageOf,
-        toast, busy, review, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS, ROLES, planApproved, execute, home, homeForm, goHome, openProject, newProject, forgetProject, pickInto, sources, openSources, uploadFiles, sourcePath, prepareSources, baseName, ACCEPT,
+        toast, busy, review, md: RuneMarkdown.block, mdi: RuneMarkdown.inline, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS, ROLES, planApproved, execute, home, homeForm, goHome, openProject, newProject, forgetProject, pickInto, sources, openSources, uploadFiles, sourcePath, prepareSources, baseName, ACCEPT,
         restoring, startRestore, restore, nextCommand, copy, copied, eventView, meter,
         svg, money, duration, when, ago, STAGES,
       };
@@ -557,7 +557,7 @@
           <li v-for="(p, i) in state.planeacion" :key="p.id" class="step" :class="{ done: p.listo && (!p.aprobable || (p.aprobacion && p.aprobacion.estado === 'aprobada')), wait: p.aprobable && p.listo && (!p.aprobacion || p.aprobacion.estado !== 'aprobada') }">
             <span class="step-n num">{{ i + 1 }}</span>
             <div class="step-text">
-              <div class="step-title">{{ p.titulo }}</div>
+              <div class="step-title" v-html="mdi(p.titulo)"></div>
               <div class="step-meta">
                 <template v-if="!p.listo">Pendiente</template>
                 <template v-else-if="!p.aprobable">Listo</template>
@@ -604,7 +604,7 @@
                 <div v-if="!c.items.length" class="col-empty">{{ c.hint }}</div>
                 <button v-for="h in c.items" :key="h.id" class="card" :class="'s-' + h.etapa" :aria-pressed="selectedId === h.id" @click="selectedId = h.id">
                   <div class="card-top"><span class="id">{{ h.id }}</span><span class="spacer" style="flex:1"></span><span v-if="h.resumen.costo_usd" class="num" style="font-size:12px">{{ money(h.resumen.costo_usd) }}</span></div>
-                  <div class="card-title">{{ h.titulo }}</div>
+                  <div class="card-title" v-html="mdi(h.titulo)"></div>
                   <div v-if="h.estado" class="tag" :class="{ bad: h.estado === 'replanear' }">{{ h.estado === 'replanear' ? 'Para replanear' : 'Descartada' }}</div>
                   <div class="card-foot">
                     <span class="meter" :class="{ full: h.intentos >= h.tope && !h.pasa }" :aria-label="h.intentos + ' de ' + h.tope + ' intentos'"><i v-for="(m, i) in meter(h)" :key="i" :class="m"></i></span>
@@ -660,7 +660,7 @@
             <span class="id">{{ selected.id }}</span>
             <span class="pill"><span class="dot"></span>{{ STAGES[selected.etapa].label }}</span>
           </div>
-          <h2>{{ selected.titulo }}</h2>
+          <h2 v-html="mdi(selected.titulo)"></h2>
           <div style="color:var(--muted);font-size:13px;margin-top:2px">{{ selected.epica }}: {{ epicTitle(selected.epica) }}</div>
         </div>
         <button class="btn icon ghost" @click="selectedId = ''" aria-label="Cerrar" v-html="svg('x')"></button>
@@ -723,7 +723,7 @@
         <div class="section">
           <h3>Criterios de aceptación</h3>
           <ul class="criteria" :class="{ done: selected.pasa }">
-            <li v-for="c in selected.criterios" :key="c"><span v-html="svg(selected.pasa ? 'check' : 'circle', 14)"></span><span>{{ c }}</span></li>
+            <li v-for="c in selected.criterios" :key="c"><span v-html="svg(selected.pasa ? 'check' : 'circle', 14)"></span><span v-html="mdi(c)"></span></li>
           </ul>
         </div>
 
@@ -736,7 +736,7 @@
               <div>
                 <div class="tl-title">{{ eventView(e).title }}</div>
                 <div class="tl-meta">{{ when(e.fecha) }}</div>
-                <div v-if="eventView(e).reason" class="tl-reason">{{ eventView(e).reason }}</div>
+                <div v-if="eventView(e).reason" class="tl-reason" v-html="mdi(eventView(e).reason)"></div>
                 <template v-if="eventView(e).checkpoint && state.token">
                   <button v-if="!restoring || restoring.nombre !== e.nombre || restoring.id !== selected.id" class="btn tl-btn" @click="startRestore(selected.id, e.nombre)"><span v-html="svg('undo', 14)"></span>Volver aquí</button>
                   <form v-else class="decision-form restore-form" @submit.prevent="restore">
@@ -772,7 +772,13 @@
       </div>
       <div class="dialog-body">
         <p v-if="review.cargando" class="plan-sub">Cargando…</p>
-        <pre v-else class="doc">{{ review.texto }}</pre>
+        <template v-else>
+          <div class="doc-tools">
+            <button type="button" class="btn ghost small" :aria-pressed="review.original" @click="review.original = !review.original">{{ review.original ? 'Ver con formato' : 'Ver texto original' }}</button>
+          </div>
+          <pre v-if="review.original" class="doc">{{ review.texto }}</pre>
+          <article v-else class="md" v-html="md(review.texto)"></article>
+        </template>
       </div>
       <form v-if="!review.aprobacion || review.aprobacion.estado !== 'aprobada'" class="dialog-foot" @submit.prevent="approve">
         <label class="field-label" for="nota">Nota (opcional)</label>
