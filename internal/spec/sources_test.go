@@ -153,7 +153,7 @@ func TestApproveSourcesFolder(t *testing.T) {
 	if _, err := Approve(empty, "fuentes", "Juan", "", now); err == nil || !strings.Contains(err.Error(), "vacía") {
 		t.Fatalf("carpeta vacía: %v", err)
 	}
-	if _, err := Approve(empty, "diseño", "Juan", "", now); err == nil || !strings.Contains(err.Error(), "fuentes, prd, arquitectura") {
+	if _, err := Approve(empty, "diseño", "Juan", "", now); err == nil || !strings.Contains(err.Error(), "fuentes, dominio, prd, arquitectura") {
 		t.Fatalf("etapa desconocida: %v", err)
 	}
 	if _, err := DocText(empty, "diseño"); err == nil {

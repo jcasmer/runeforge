@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jcasmer/runeforge/internal/fuentes"
 	"github.com/jcasmer/runeforge/internal/spec"
 )
 
@@ -112,6 +113,9 @@ func InitProject(root string, create bool) (string, error) {
 		"# /rune:feature la completa con los comandos de la arquitectura aprobada.\n" +
 		"# Las fuentes se agregan desde Runeforge Studio o con rune fuentes agregar.\n"
 	if err := os.WriteFile(filepath.Join(runeDir, "project.yaml"), []byte(yaml), 0o644); err != nil {
+		return "", err
+	}
+	if err := fuentes.EnsureIgnored(abs, runeDir); err != nil {
 		return "", err
 	}
 	return abs, nil

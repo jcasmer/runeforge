@@ -5,7 +5,7 @@
       "epica": "EP-01",
       "titulo": "Agregar el estado de conciliación a los pagos",
       "criterios": [
-        "Dado un pago nuevo, cuando se guarda, entonces su estado de conciliación es pendiente",
+        "Dado un pago nuevo, cuando se guarda, entonces su estado de conciliación es pendiente (RN-01)",
         "La migración solo agrega la columna y no borra datos"
       ],
       "pasa": false,
@@ -16,9 +16,9 @@
       "epica": "EP-01",
       "titulo": "Conciliar pagos contra el extracto bancario",
       "criterios": [
-        "Dado un pago y un movimiento con la misma referencia y monto, cuando se concilia, entonces el pago queda conciliado",
+        "Dado un pago y un movimiento con la misma referencia y monto, cuando se concilia, entonces el pago queda conciliado (RN-02)",
         "Dado un pago sin movimiento correspondiente, cuando se concilia, entonces queda pendiente con el motivo sin movimiento",
-        "Dado un movimiento con la misma referencia y otro monto, cuando se concilia, entonces el pago queda pendiente con el motivo monto distinto"
+        "Dado un movimiento con la misma referencia y otro monto, cuando se concilia, entonces el pago queda pendiente con el motivo monto distinto (RN-02)"
       ],
       "pasa": false,
       "intentos": 0

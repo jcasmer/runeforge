@@ -277,6 +277,8 @@ func stageTitle(etapa string) string {
 		return "PRD"
 	case "fuentes":
 		return "Fuentes"
+	case "dominio":
+		return "Dominio"
 	}
 	return "Arquitectura"
 }

@@ -212,7 +212,7 @@
       };
 
       const openReview = async (step) => {
-        review.value = { etapa: step.id, titulo: step.titulo, texto: "", nota: "", error: "", cargando: true, aprobacion: step.aprobacion, original: false };
+        review.value = { etapa: step.id, titulo: step.titulo, texto: "", nota: "", error: "", cargando: true, aprobacion: step.aprobacion, original: false, amplio: false };
         try {
           const res = await fetch(`api/doc?etapa=${encodeURIComponent(step.id)}`);
           review.value.texto = res.ok ? await res.text() : "";
@@ -760,7 +760,7 @@
 
   <transition name="fade"><div v-if="review" class="scrim top-scrim" @click="review = null"></div></transition>
   <transition name="fade">
-    <div v-if="review" class="dialog" role="dialog" aria-modal="true" :aria-label="'Revisar ' + review.titulo">
+    <div v-if="review" class="dialog doc-dialog" :class="{ amplio: review.amplio }" role="dialog" aria-modal="true" :aria-label="'Revisar ' + review.titulo">
       <div class="dialog-head">
         <div>
           <h2>{{ review.titulo }}</h2>
@@ -768,14 +768,15 @@
           <div class="plan-sub" v-else-if="review.aprobacion && review.aprobacion.estado === 'vencida'">Lo aprobó {{ review.aprobacion.por }}, pero el documento cambió después. Revísalo de nuevo.</div>
           <div class="plan-sub" v-else>Léelo completo antes de aprobar: lo que apruebas es esta versión exacta.</div>
         </div>
-        <button class="btn icon ghost" @click="review = null" aria-label="Cerrar" v-html="svg('x')"></button>
+        <div class="doc-tools">
+          <button type="button" class="btn ghost small" :disabled="review.cargando" :aria-pressed="review.original" @click="review.original = !review.original">{{ review.original ? 'Ver con formato' : 'Ver texto original' }}</button>
+          <button type="button" class="btn ghost small" :aria-pressed="review.amplio" @click="review.amplio = !review.amplio">{{ review.amplio ? 'Reducir' : 'Ampliar' }}</button>
+          <button class="btn icon ghost" @click="review = null" aria-label="Cerrar" v-html="svg('x')"></button>
+        </div>
       </div>
       <div class="dialog-body">
         <p v-if="review.cargando" class="plan-sub">Cargando…</p>
         <template v-else>
-          <div class="doc-tools">
-            <button type="button" class="btn ghost small" :aria-pressed="review.original" @click="review.original = !review.original">{{ review.original ? 'Ver con formato' : 'Ver texto original' }}</button>
-          </div>
           <pre v-if="review.original" class="doc">{{ review.texto }}</pre>
           <article v-else class="doc-md" v-html="md(review.texto)"></article>
         </template>

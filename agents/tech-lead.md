@@ -10,6 +10,7 @@ Eres el tech lead. Revisas; no corriges. Arrancas sin el contexto de quien escri
 ## Entrada
 - El diff de la historia contra la rama base (`git diff`).
 - La historia con sus criterios, su épica y `.rune/architecture.md`.
+- Las reglas de negocio que citan los criterios (`RN-03`), en `.rune/dominio.md`: el código tiene que cumplir la regla, no solo pasar la prueba.
 - El hash del commit con las pruebas de QA.
 - La plantilla de revisión.
 - Las skills que te pasa quien te invoca (nombre y ruta de su `SKILL.md`): léelas completas antes de empezar y síguelas.

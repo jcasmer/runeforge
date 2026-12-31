@@ -393,28 +393,44 @@ func Upload(root, runeDir, name string, data []byte) (string, error) {
 	}
 }
 
-// EnsureIgnored agrega la bandeja al .gitignore del proyecto si no está: los
-// originales nunca van al repositorio.
+// EnsureIgnored agrega al .gitignore del proyecto lo que nunca va al
+// repositorio: la bandeja con los originales de la recolección y los
+// temporales que deja una escritura atómica interrumpida en .rune/. No repite
+// una regla que ya está, aunque esté escrita con o sin "/" al inicio o al
+// final.
 func EnsureIgnored(root, runeDir string) error {
-	rel, err := filepath.Rel(root, filepath.Join(runeDir, InboxDir))
+	rel, err := filepath.Rel(root, runeDir)
 	if err != nil || strings.HasPrefix(rel, "..") {
-		return nil // la bandeja está fuera del proyecto: no hay qué ignorar
+		return nil // .rune está fuera del proyecto: no hay qué ignorar
 	}
-	line := filepath.ToSlash(rel) + "/"
+	rel = filepath.ToSlash(rel)
+	rules := []struct{ line, comment string }{
+		{rel + "/" + InboxDir + "/", "Originales de la recolección de Runeforge: no van al repositorio."},
+		{rel + "/.*.tmp", "Temporales de Runeforge que deja una escritura interrumpida."},
+	}
 	path := filepath.Join(root, ".gitignore")
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	have := map[string]bool{}
 	for _, l := range strings.Split(string(data), "\n") {
-		l = strings.TrimSpace(l)
-		if l == line || l == "/"+line || l == strings.TrimSuffix(line, "/") || l == "/"+strings.TrimSuffix(line, "/") {
-			return nil
+		l = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(l), "/"), "/")
+		have[l] = true
+	}
+	changed := false
+	for _, r := range rules {
+		if have[strings.TrimSuffix(r.line, "/")] {
+			continue
 		}
+		if len(data) > 0 && !bytes.HasSuffix(data, []byte("\n")) {
+			data = append(data, '\n')
+		}
+		data = append(data, []byte("# "+r.comment+"\n"+r.line+"\n")...)
+		changed = true
 	}
-	if len(data) > 0 && !bytes.HasSuffix(data, []byte("\n")) {
-		data = append(data, '\n')
+	if !changed {
+		return nil
 	}
-	data = append(data, []byte("# Originales de la recolección de Runeforge: no van al repositorio.\n"+line+"\n")...)
 	return os.WriteFile(path, data, 0o644)
 }

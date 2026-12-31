@@ -66,6 +66,9 @@ func TestHubHomeAndNewProject(t *testing.T) {
 	if !IsProject(nuevo) || h.Root() != nuevo {
 		t.Fatal("se crea .rune y queda abierto")
 	}
+	if data, _ := os.ReadFile(filepath.Join(nuevo, ".gitignore")); !strings.Contains(string(data), ".rune/entrada/") || !strings.Contains(string(data), ".rune/.*.tmp") {
+		t.Fatalf("el proyecto nuevo ignora la bandeja y los temporales: %q", data)
+	}
 	if data, _ := os.ReadFile(filepath.Join(nuevo, ".rune", "project.yaml")); !strings.Contains(string(data), "/rune:feature la completa") {
 		t.Fatalf("project.yaml mínimo: %q", data)
 	}

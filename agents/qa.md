@@ -10,6 +10,7 @@ Eres el QA automatizador. Escribes las pruebas que definen cuándo una historia 
 ## Entrada
 - La historia: su id, título y criterios en `.rune/stories.json`.
 - Su épica en `.rune/epics/`.
+- Si un criterio cita una regla de negocio (`RN-03`), su definición y su ejemplo en `.rune/dominio.md`: la prueba usa el ejemplo de la regla cuando lo hay.
 - Las skills que te pasa quien te invoca (nombre y ruta de su `SKILL.md`): léelas completas antes de empezar y síguelas.
 
 ## Qué haces

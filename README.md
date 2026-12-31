@@ -2,7 +2,7 @@
 
 Flujo de desarrollo agéntico: de un requerimiento a un PR revisado, con roles, skills y hooks.
 
-Un requerimiento pasa por análisis, PRD, arquitectura y épicas; cada épica declara qué skills y hooks necesita. Un agente implementa historia por historia, otro verifica y uno independiente revisa. Tú apruebas el PRD, la arquitectura y el merge; lo demás corre solo.
+Un requerimiento pasa por análisis, reglas de negocio, PRD, arquitectura y épicas; cada épica declara qué skills y hooks necesita. Un agente implementa historia por historia, otro verifica y uno independiente revisa. Tú apruebas el dominio, el PRD, la arquitectura y el merge; lo demás corre solo.
 
 ## Estado
 
@@ -19,6 +19,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
 | 2.8 Runeforge Studio | Panel local para ver y aprobar el flujo, como aplicación de escritorio | Hecho: ver, aprobar, decidir, checkpoints, ventana de aplicación y binarios |
 | 2.9 Skills por etapa | Cada etapa con sus skills, también propias del proyecto, y la recolección de documentos | Hecho |
+| 2.10 Dominio y planeación por incrementos | Reglas de negocio numeradas que el PRD y las historias citan, y requerimientos nuevos sobre un proyecto que ya existe | En curso: dominio hecho |
 
 ## Instalación
 
@@ -45,7 +46,7 @@ Dentro de la sesión:
 | Comando | Qué hace |
 | --- | --- |
 | `/rune:status` | Muestra la versión cargada y sus componentes |
-| `/rune:feature <requerimiento>` | Contexto, PRD, arquitectura, épicas e historias, con dos aprobaciones tuyas |
+| `/rune:feature <requerimiento>` | Contexto, dominio, PRD, arquitectura, épicas e historias, con una aprobación tuya en cada documento |
 | `/rune:epica <id>` | Ejecuta en orden las historias pendientes de una épica, con el ciclo completo de `/rune:historia` cada una, y se detiene en la primera que necesite una decisión tuya |
 | `/rune:historia <id> [hallazgos]` | QA escribe pruebas que fallan, el desarrollador implementa, se verifica y el tech lead revisa. Con hallazgos, reintenta desde la implementación |
 | `/rune:revisar-pr <rama base>` | El tech lead revisa el PR de la rama actual y deja el veredicto en `rune-review.md` |
@@ -83,7 +84,7 @@ Para activar la revisión en tu repo (lo hace una persona con permisos de admini
 
 | Rol | Hace |
 | --- | --- |
-| Analista técnico | Contexto del código y del dominio |
+| Analista técnico | Contexto del código y documento de dominio: glosario y reglas de negocio |
 | BA | PRD con criterios Dado / Cuando / Entonces |
 | Arquitecto | Diseño, componentes y alternativas descartadas |
 | Planificador | Épicas, historias y skills por épica |
@@ -149,6 +150,26 @@ Qué entra a las fuentes lo decide una persona:
 
 Sin `fuentes`, la planeación empieza en el contexto, como siempre.
 
+### Dominio y reglas de negocio
+
+Después del contexto, el analista escribe `.rune/dominio.md`: el glosario del negocio y las reglas numeradas que el sistema tiene que cumplir. Cada regla lleva su fuente (un documento del corpus o lo que dijiste en el requerimiento) y, si se puede, un ejemplo con valores:
+
+```markdown
+### RN-03: Un pago se concilia una sola vez
+
+Un pago no puede quedar asociado a dos líneas del extracto.
+
+- Fuente: fuentes/reglas-conciliacion.md, sección 2
+- Ejemplo: el pago P-10, ya conciliado con la línea 4, no se ofrece para la línea 9.
+```
+
+1. **Aprobación.** Lo apruebas antes del PRD, con `rune approve dominio` o en Studio. Lo que las fuentes no responden queda en "Preguntas abiertas", no como regla.
+2. **Trazabilidad.** Los criterios del PRD y de las historias citan la regla que comprueban, por ejemplo `(RN-03)`. QA usa el ejemplo de la regla en la prueba y el tech lead revisa que el código cumpla la regla, no solo que pase la prueba.
+3. **Revisión.** `rune validate` falla si el PRD o una historia citan una regla que no existe. `rune dominio check` muestra qué historias cubren cada regla y avisa de las que quedaron sin historia.
+4. **Un documento que se mantiene.** En el siguiente requerimiento el analista lo actualiza: agrega reglas con el siguiente número y nunca renumera ni borra las que ya existen, porque historias anteriores las citan. Una regla que deja de aplicar se marca como derogada.
+
+En un proyecto que ya tenía el PRD aprobado antes de este paso, el dominio es opcional: `/rune:feature` te lo ofrece.
+
 ![La recolección como primer paso de la planeación en Runeforge Studio](docs/studio-fuentes.png)
 
 ![Subir archivos, indicar rutas y preparar las fuentes desde Runeforge Studio](docs/studio-bandeja.png)
@@ -176,7 +197,8 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune fuentes agregar <ruta\|mcp:conector>` | Declara una fuente en `project.yaml`; `quitar` la saca, sin borrar archivos (solo una persona) |
 | `rune fuentes preparar` | Convierte Word y Excel a texto y revisa qué se puede leer; `listar` muestra rutas, bandeja y resultado |
 | `rune fuentes check` | Revisa el corpus de la recolección: índice, resúmenes, archivos sueltos y secretos |
-| `rune approve <fuentes\|prd\|arquitectura>` | Aprueba la versión actual del documento (solo una persona; dentro de Claude Code está bloqueado) |
+| `rune dominio check` | Revisa `dominio.md` y muestra qué historias cubren cada regla de negocio |
+| `rune approve <fuentes\|dominio\|prd\|arquitectura>` | Aprueba la versión actual del documento (solo una persona; dentro de Claude Code está bloqueado) |
 | `rune approval status <etapa>` | 0 aprobada, 1 falta, 3 venció porque el documento cambió |
 | `rune story decide <id> <decisión> -motivo "…"` | `otro-intento`, `replanear`, `descartar` o `reactivar` (solo una persona) |
 | `rune checkpoint <id> <nombre>` | Marca el commit actual como un punto al que se puede volver (`list` para verlos) |
@@ -235,7 +257,7 @@ Un panel local para ver el flujo: cada historia en su etapa (*pendiente*, *en cu
 
 Desde el panel también tomas las decisiones que son tuyas:
 
-- **Aprobar el PRD y la arquitectura**, después de leerlos ahí mismo, con formato: títulos, tablas, listas y código. "Ver texto original" muestra el Markdown tal cual. Todo el HTML que traiga el documento se muestra como texto, nunca se ejecuta. La aprobación guarda la huella del documento: si cambia, vence y hay que aprobar de nuevo.
+- **Aprobar el dominio, el PRD y la arquitectura**, después de leerlos ahí mismo, con formato: títulos, tablas, listas y código. "Ver texto original" muestra el Markdown tal cual. Todo el HTML que traiga el documento se muestra como texto, nunca se ejecuta. La aprobación guarda la huella del documento: si cambia, vence y hay que aprobar de nuevo.
 - **Volver a un checkpoint.** `/rune:historia` marca un punto cuando QA termina y en cada intento. Desde la línea de tiempo de la historia puedes volver a cualquiera: los archivos quedan como estaban, con un commit nuevo. El registro y los intentos usados se conservan, así que volver no regala intentos. Vuelve todo el árbol menos `.rune/`, incluidos archivos ajenos a la historia (por ejemplo, lo que entró con un merge de la base después del checkpoint). Si tienes cambios sin commit, primero haz commit o `git stash`.
 - **Retomar otro día.** El estado vive en el repo; el panel te muestra el comando para seguir cada historia, y `/rune:historia` sigue desde la implementación si QA ya escribió las pruebas.
 - **Decidir sobre una historia** que llegó al tope o que quieres sacar del flujo: *dar un intento más*, *devolver al planificador*, *descartar* o *reactivar*, siempre con un motivo que queda en el registro. La decisión se guarda como un commit tuyo en la rama de la historia; el push lo haces tú.

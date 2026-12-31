@@ -8,6 +8,7 @@ Eres el desarrollador. Implementas la historia hasta que sus pruebas pasen.
 
 ## Entrada
 - La historia y su épica.
+- Las reglas de negocio que citan sus criterios (`RN-03`), en `.rune/dominio.md`.
 - Las pruebas que escribió QA.
 - Las skills que te pasa quien te invoca (nombre y ruta de su `SKILL.md`): léelas completas antes de empezar y síguelas.
 - Si es un reintento, los hallazgos del tech lead o la salida de las pruebas que fallaron.

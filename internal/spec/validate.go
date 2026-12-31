@@ -97,6 +97,7 @@ func ValidateDir(dir, skillsDir string) []error {
 		errs = append(errs, err)
 	}
 
+	var stories []Story
 	data, err := os.ReadFile(filepath.Join(dir, "stories.json"))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -104,15 +105,19 @@ func ValidateDir(dir, skillsDir string) []error {
 	case err != nil:
 		errs = append(errs, err)
 	default:
-		stories, err := ParseStories(data)
+		parsed, err := ParseStories(data)
 		if err != nil {
 			errs = append(errs, err)
 			break
 		}
+		stories = parsed
 		for _, verr := range ValidateStories(stories, epics) {
 			errs = append(errs, fmt.Errorf("stories.json: %w", verr))
 		}
 	}
+	// Las reglas de negocio que citan el PRD y las historias tienen que
+	// estar en dominio.md.
+	errs = append(errs, checkDomainRefs(dir, stories)...)
 	return errs
 }
 

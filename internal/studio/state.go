@@ -264,6 +264,7 @@ func planning(runeDir string, avisos *[]string) []PlanStep {
 	epics, _ := filepath.Glob(filepath.Join(runeDir, "epics", "*.md"))
 	steps := []PlanStep{
 		{ID: "contexto", Titulo: "Contexto", Archivo: "context.md", Listo: exists("context.md"), Etapa: "analista"},
+		{ID: "dominio", Titulo: "Dominio", Archivo: spec.DomainFile, Listo: exists(spec.DomainFile), Aprobable: true, Etapa: "analista"},
 		{ID: "prd", Titulo: "PRD", Archivo: "prd.md", Listo: exists("prd.md"), Aprobable: true, Etapa: "ba"},
 		{ID: "arquitectura", Titulo: "Arquitectura", Archivo: "architecture.md", Listo: exists("architecture.md"), Aprobable: true, Etapa: "arquitecto"},
 		{ID: "epicas", Titulo: "Épicas", Archivo: "epics/", Listo: len(epics) > 0, Etapa: "planificador"},
