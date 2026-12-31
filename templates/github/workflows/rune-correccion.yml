@@ -1,0 +1,130 @@
+name: Runeforge - corrección
+
+# Si el CI o la revisión fallan en el PR de una historia (rama feat/ep-...),
+# el flujo de Runeforge corrige con los logs o los hallazgos como entrada.
+# El tope de intentos vive en .rune/stories.json, así que el ciclo termina:
+# al llegar a 3, la etiqueta needs-decision devuelve la historia a una persona.
+#
+# Ajusta "CI" al nombre del workflow de pruebas de tu proyecto.
+
+on:
+  workflow_run:
+    workflows: ["CI", "Revisión"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rune-correccion-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  corregir:
+    name: Corregir la historia
+    # Solo ramas de historia del mismo repo: el código de un fork nunca corre
+    # con secretos.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'feat/ep-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: read
+      id-token: write
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      WORKFLOW: ${{ github.event.workflow_run.name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Comprobar credencial de Claude
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "::error::Falta el secreto ANTHROPIC_API_KEY o CLAUDE_CODE_OAUTH_TOKEN."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Instalar rune
+        run: go install github.com/jcasmer/runeforge/cmd/rune@latest
+
+      - name: Historia y PR
+        id: story
+        run: |
+          id=$(rune story id -branch "$BRANCH")
+          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          code=0; rune story status "$id" || code=$?
+          echo "estado=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Hallazgos
+        if: steps.story.outputs.estado == '1' && steps.story.outputs.pr != ''
+        env:
+          PR: ${{ steps.story.outputs.pr }}
+        run: |
+          if [ "$WORKFLOW" = "Revisión" ]; then
+            gh pr view "$PR" --json comments \
+              --jq '[.comments[] | select(.body | contains("## Veredicto"))] | last | .body' > rune-hallazgos.md
+          else
+            gh run view "$RUN_ID" --log-failed | tail -c 20000 > rune-hallazgos.md
+          fi
+          test -s rune-hallazgos.md
+
+      - uses: anthropics/claude-code-action@v1
+        id: claude
+        if: steps.story.outputs.estado == '1' && steps.story.outputs.pr != ''
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          plugin_marketplaces: "https://github.com/jcasmer/runeforge.git"
+          plugins: "rune@runeforge"
+          # El CI que falló lo disparó el push de la Claude App: sin esto la
+          # Action rechaza la corrida. El tope de intentos evita el ciclo.
+          allowed_bots: "claude[bot]"
+          prompt: "/rune:historia ${{ steps.story.outputs.id }} rune-hallazgos.md"
+          claude_args: >-
+            --max-turns 150
+            --allowedTools "Read,Grep,Glob,Write,Edit,MultiEdit,Agent,Task,Bash"
+
+      - name: Subir la corrección
+        if: steps.claude.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.claude.outputs.github_token }}
+        run: |
+          if [ "$(git rev-list --count "origin/$BRANCH..HEAD")" = "0" ]; then
+            echo "::error::La corrección no produjo commits."
+            exit 1
+          fi
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$BRANCH"
+
+      - name: Tope de intentos
+        if: always() && steps.story.outputs.pr != ''
+        env:
+          ID: ${{ steps.story.outputs.id }}
+          PR: ${{ steps.story.outputs.pr }}
+        run: |
+          code=0; rune story status "$ID" || code=$?
+          if [ "$code" = "3" ]; then
+            gh label create needs-decision --color B60205 --description "Runeforge necesita una decisión humana" --force
+            gh pr edit "$PR" --add-label needs-decision
+            gh pr comment "$PR" --body "La historia \`$ID\` llegó al tope de intentos sin pasar. Revisa los hallazgos: puede que el problema esté en los criterios y no en el código."
+          fi

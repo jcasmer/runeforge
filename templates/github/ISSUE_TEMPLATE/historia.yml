@@ -1,7 +1,6 @@
 name: Historia de Runeforge
 description: Una historia de .rune/stories.json para que la implementen los agentes.
 title: "EP-XX-HX: "
-labels: []
 body:
   - type: markdown
     attributes:
