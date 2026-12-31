@@ -41,6 +41,9 @@ func GuardBash(command string, protectedBranches []string, currentBranch string,
 			if len(args) > 1 && args[1] == "approve" {
 				return block("Bloqueado por Runeforge: aprobar es de una persona. Pídele que corra `rune approve` en su terminal o que apruebe en Runeforge Studio.")
 			}
+			if len(args) > 2 && args[1] == "checkpoint" && args[2] == "restore" {
+				return block("Bloqueado por Runeforge: volver a un checkpoint descarta trabajo y es decisión de una persona. Explica por qué convendría y espera.")
+			}
 			if len(args) > 2 && args[1] == "story" && args[2] == "decide" {
 				return block("Bloqueado por Runeforge: decidir sobre una historia es de una persona. Explica la situación y espera su decisión.")
 			}

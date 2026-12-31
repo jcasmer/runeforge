@@ -391,11 +391,11 @@ func TestApproveAndDecideCLI(t *testing.T) {
 		{"etapa desconocida", []string{"approval", "status", "deploy", "-dir", runeDir}, 2, "etapa desconocida"},
 		{"approve sin etapa", []string{"approve"}, 2, "Uso"},
 		{"approval sin status", []string{"approval", "prd"}, 2, "Uso"},
-		{"otro intento", []string{"story", "decide", "EP-01-H1", "otro-intento", "-motivo", "mock nuevo", "-por", "Juan", "-file", stories}, 0, "intentos 3 de 4"},
+		{"otro intento", []string{"story", "decide", "EP-01-H1", "otro-intento", "-motivo", "mock nuevo", "-por", "Juan", "-file", stories}, 0, "guardado en tu copia"},
 		{"status con tope ampliado", []string{"story", "status", "EP-01-H1", "-file", stories}, 1, "3 de 4"},
 		{"replanear", []string{"story", "decide", "EP-01-H2", "replanear", "-motivo", "criterios ambiguos", "-por", "Juan", "-file", stories}, 0, "replanear"},
 		{"status replanear", []string{"story", "status", "EP-01-H2", "-file", stories}, 4, "planificador"},
-		{"descartar", []string{"story", "decide", "EP-01-H2", "descartar", "-motivo", "ya no aplica", "-por", "Juan", "-file", stories}, 0, "descartada"},
+		{"descartar", []string{"story", "decide", "EP-01-H2", "descartar", "-motivo", "ya no aplica", "-por", "Juan", "-file", stories}, 0, "(descartar)"},
 		{"status descartada", []string{"story", "status", "EP-01-H2", "-file", stories}, 5, "descartada"},
 		{"decidir sin motivo", []string{"story", "decide", "EP-01-H1", "replanear", "-file", stories}, 1, "motivo"},
 		{"decide sin decisión", []string{"story", "decide", "EP-01-H1"}, 2, "Uso"},
@@ -414,5 +414,73 @@ func TestApproveAndDecideCLI(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run([]string{"approval", "status", "prd", "-dir", runeDir}, strings.NewReader(""), &out, &errOut); code != 3 || !strings.Contains(out.String(), "venció") {
 		t.Fatalf("si el PRD cambia, la aprobación vence (3): %d %q", code, out.String())
+	}
+}
+
+func TestCheckpointCLI(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git no está instalado")
+	}
+	root := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	git("config", "user.name", "Juan")
+	git("config", "user.email", "juan@example.com")
+	if err := os.MkdirAll(filepath.Join(root, ".rune"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".rune", "stories.json"), []byte(`{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":1}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-qm", "base")
+	git("checkout", "-q", "-b", "feat/ep-01-h1")
+	if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-qm", "pruebas")
+
+	steps := []struct {
+		name     string
+		args     []string
+		wantCode int
+		want     string
+	}{
+		{"lista vacía", []string{"checkpoint", "list", "EP-01-H1", "-root", root}, 0, "no tiene checkpoints"},
+		{"crear", []string{"checkpoint", "EP-01-H1", "pruebas", "-root", root}, 0, "checkpoint pruebas en"},
+		{"nombre inválido", []string{"checkpoint", "EP-01-H1", "Mi Punto", "-root", root}, 1, "nombre de checkpoint inválido"},
+		{"lista", []string{"checkpoint", "list", "EP-01-H1", "-root", root}, 0, "pruebas"},
+		{"restore sin motivo", []string{"checkpoint", "restore", "EP-01-H1", "pruebas", "-root", root}, 1, "motivo"},
+		{"restore sin cambios", []string{"checkpoint", "restore", "EP-01-H1", "pruebas", "-root", root, "-motivo", "m", "-por", "Juan"}, 1, "ya están como en pruebas"},
+		{"restore sin nombre", []string{"checkpoint", "restore", "EP-01-H1"}, 2, "Uso"},
+		{"sin argumentos", []string{"checkpoint"}, 2, "Uso"},
+	}
+	for _, s := range steps {
+		var out, errOut bytes.Buffer
+		code := run(s.args, strings.NewReader(""), &out, &errOut)
+		if code != s.wantCode || !strings.Contains(out.String()+errOut.String(), s.want) {
+			t.Fatalf("%s: código %d (se esperaba %d), salida %q", s.name, code, s.wantCode, out.String()+errOut.String())
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "b.go"), []byte("package a // extra"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-qm", "intento")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"checkpoint", "restore", "EP-01-H1", "pruebas", "-root", root, "-motivo", "mal camino", "-por", "Juan"}, strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("restore: %d %s", code, errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "b.go")); !os.IsNotExist(err) {
+		t.Fatal("en la rama actual, restore deja la copia como en el checkpoint")
 	}
 }

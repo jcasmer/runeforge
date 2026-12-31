@@ -319,6 +319,11 @@ html body, html body.body--dark {
 .tl-icon.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); background: var(--bad-soft); }
 .tl-icon.run { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .tl-title { font-weight: 550; }
+.tl-icon.cp { color: var(--info); background: var(--info-soft); border-color: transparent; }
+.tl-btn { height: 28px; font-size: 12.5px; margin-top: 6px; padding: 0 10px; }
+.restore-form { margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.cmd { display: flex; align-items: center; gap: 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-s); padding: 4px 4px 4px 12px; }
+.cmd code { flex: 1; font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, monospace; font-size: 13px; }
 .tl-meta { color: var(--muted); font-size: 12px; }
 .tl-reason { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 

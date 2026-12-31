@@ -40,6 +40,10 @@ func TestParse(t *testing.T) {
 		{"costo negativo", `{"fecha":"2026-12-31T10:00:00Z","tipo":"corrida","costo_usd":-1}`, 0, "negativos"},
 		{"sin fecha", `{"tipo":"corrida"}`, 0, "falta la fecha"},
 		{"decisión completa", `{"fecha":"2026-12-31T10:00:00Z","historia":"EP-01-H1","tipo":"decision","decision":"replanear","motivo":"m","por":"Juan"}`, 1, ""},
+		{"checkpoint", `{"fecha":"2026-12-31T10:00:00Z","historia":"EP-01-H1","tipo":"checkpoint","nombre":"intento-2","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, 1, ""},
+		{"checkpoint con commit corto", `{"fecha":"2026-12-31T10:00:00Z","tipo":"checkpoint","nombre":"pruebas","commit":"abc123"}`, 0, "commit completo"},
+		{"checkpoint con nombre inválido", `{"fecha":"2026-12-31T10:00:00Z","tipo":"checkpoint","nombre":"Intento 2","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, 0, "nombre válido"},
+		{"restauración sin motivo", `{"fecha":"2026-12-31T10:00:00Z","tipo":"restauracion","nombre":"pruebas","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","por":"Juan"}`, 0, "necesita el motivo"},
 		{"decisión sin motivo", `{"fecha":"2026-12-31T10:00:00Z","tipo":"decision","decision":"replanear","por":"Juan"}`, 0, "necesita la decisión, el motivo"},
 		{"error en la segunda línea", `{"fecha":"2026-12-31T10:00:00Z","tipo":"corrida"}
 no es json`, 0, "línea 2"},
@@ -222,5 +226,13 @@ func TestCorridaFromExecution(t *testing.T) {
 				t.Fatalf("evento %+v, se esperaba %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestValidCheckpointName(t *testing.T) {
+	for n, want := range map[string]bool{"pruebas": true, "intento-2": true, "a": true, "Intento": false, "-x": false, "a b": false, "../x": false, strings.Repeat("a", 41): false} {
+		if got := ValidCheckpointName(n); got != want {
+			t.Errorf("ValidCheckpointName(%q) = %t", n, got)
+		}
 	}
 }
