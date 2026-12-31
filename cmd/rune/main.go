@@ -51,6 +51,7 @@ Comandos:
   dominio check              revisa dominio.md y qué historias cubren cada regla de negocio
   approve <etapa>            aprueba la versión actual: fuentes, dominio, prd o arquitectura
   approval status <etapa>    0 aprobada, 1 falta, 3 venció porque el documento cambió
+  approval plan              0 si el plan de una historia, épica o incremento está aprobado
   cover -min <N> <perfil>    falla si la cobertura de un perfil de Go queda bajo N
   cover -base <b> <perfil>   falla si la cobertura baja respecto al perfil base
   review check <archivo>     lee el veredicto de una revisión: 0 aprobada, 1 con hallazgos
@@ -1076,7 +1077,10 @@ func approveCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 func approvalCmd(args []string, stdout, stderr io.Writer) int {
-	const usage = "Uso: rune approval status <fuentes|dominio|prd|arquitectura> [-feature nombre] [-dir .rune]\n"
+	const usage = "Uso: rune approval status <fuentes|dominio|prd|arquitectura> [-feature nombre] [-dir .rune] | rune approval plan [-historia id | -epica id | -feature nombre] [-dir .rune]\n"
+	if len(args) >= 1 && args[0] == "plan" {
+		return approvalPlan(args[1:], stdout, stderr)
+	}
 	if len(args) < 2 || args[0] != "status" {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -1137,5 +1141,54 @@ func storyAdd(args []string, stdout, stderr io.Writer) int {
 		ids[i] = s.ID
 	}
 	_, _ = fmt.Fprintf(stdout, "%d historia(s) agregada(s) a stories.json: %s\n", len(added), strings.Join(ids, ", "))
+	return 0
+}
+
+// approvalPlan dice si el plan de una historia, una épica o un incremento
+// está aprobado: 0 listo, 1 falta algo (dice qué). Lo usan /rune:historia y
+// /rune:epica antes de empezar.
+func approvalPlan(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("approval plan", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dir := fs.String("dir", ".rune", "carpeta .rune del proyecto")
+	historia := fs.String("historia", "", "id de la historia")
+	epica := fs.String("epica", "", "id de la épica")
+	feature := fs.String("feature", "", "incremento de .rune/features/")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	set := 0
+	for _, v := range []string{*historia, *epica, *feature} {
+		if v != "" {
+			set++
+		}
+	}
+	if set > 1 {
+		_, _ = fmt.Fprintln(stderr, "indica solo una: -historia, -epica o -feature")
+		return 2
+	}
+	var err error
+	what := "la base"
+	switch {
+	case *historia != "":
+		what = *historia
+		err = spec.StoryPlanReady(*dir, *historia)
+	case *epica != "":
+		what = *epica
+		var f string
+		if f, err = spec.EpicFeature(*dir, *epica); err == nil {
+			err = spec.PlanReady(*dir, f)
+		}
+	default:
+		if *feature != "" {
+			what = "el incremento " + *feature
+		}
+		err = spec.PlanReady(*dir, *feature)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stdout, "%s: %v\n", what, err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stdout, "%s: el plan está aprobado\n", what)
 	return 0
 }

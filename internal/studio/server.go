@@ -272,6 +272,12 @@ func (s Server) restore(w http.ResponseWriter, r *http.Request) {
 }
 
 func stageTitle(etapa string) string {
+	if stage, feature, ok := strings.Cut(etapa, "/"); ok {
+		if stage == "prd" {
+			return "PRD de " + feature
+		}
+		return "Cambios de arquitectura de " + feature
+	}
 	switch etapa {
 	case "prd":
 		return "PRD"

@@ -57,6 +57,9 @@ type StoryView struct {
 	Epica      string             `json:"epica"`
 	Titulo     string             `json:"titulo"`
 	Criterios  []string           `json:"criterios"`
+	Feature    string             `json:"feature,omitempty"` // incremento de su épica; vacío: la base
+	PlanListo  bool               `json:"plan_listo"`        // el plan de su incremento está aprobado
+	PlanFalta  string             `json:"plan_falta,omitempty"`
 	Pasa       bool               `json:"pasa"`
 	Intentos   int                `json:"intentos"`
 	Tope       int                `json:"tope"`
@@ -91,8 +94,16 @@ type ApprovalView struct {
 
 // EpicView es una épica para el tablero.
 type EpicView struct {
-	ID     string `json:"id"`
-	Titulo string `json:"titulo"`
+	ID      string `json:"id"`
+	Titulo  string `json:"titulo"`
+	Feature string `json:"feature,omitempty"`
+}
+
+// FeatureView es un incremento de .rune/features con los pasos de su
+// planeación.
+type FeatureView struct {
+	ID         string     `json:"id"`
+	Planeacion []PlanStep `json:"planeacion"`
 }
 
 // State es todo lo que el panel necesita.
@@ -100,6 +111,7 @@ type State struct {
 	Proyecto    string        `json:"proyecto"`
 	RamaActual  string        `json:"rama_actual,omitempty"`
 	Planeacion  []PlanStep    `json:"planeacion"`
+	Incrementos []FeatureView `json:"incrementos"`
 	Fuentes     *SourcesView  `json:"fuentes"`
 	Epicas      []EpicView    `json:"epicas"`
 	Historias   []StoryView   `json:"historias"`
@@ -131,6 +143,7 @@ func Build(o Options) (State, error) {
 		Proyecto:    filepath.Base(absOr(o.Root)),
 		Etapas:      Stages,
 		Epicas:      []EpicView{},
+		Incrementos: []FeatureView{},
 		Historias:   []StoryView{},
 		Avisos:      []string{},
 		Actualizado: now().UTC(),
@@ -142,6 +155,7 @@ func Build(o Options) (State, error) {
 	data, err := os.ReadFile(filepath.Join(runeDir, "stories.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		st.Avisos = append(st.Avisos, "No hay .rune/stories.json todavía: corre /rune:feature para planear.")
+		st.Incrementos = featuresPlanning(runeDir, loadEpics(runeDir, &st.Avisos), nil, &st.Avisos)
 		st.Reporte = runlog.Summarize(nil)
 		return st, nil
 	}
@@ -154,6 +168,20 @@ func Build(o Options) (State, error) {
 	}
 
 	st.Epicas = loadEpics(runeDir, &st.Avisos)
+	epicFeature := map[string]string{}
+	for _, e := range st.Epicas {
+		epicFeature[e.ID] = e.Feature
+	}
+	// El plan de cada incremento se revisa una vez, no por historia.
+	planOf := map[string]error{}
+	planReady := func(feature string) error {
+		if err, ok := planOf[feature]; ok {
+			return err
+		}
+		err := spec.PlanReady(runeDir, feature)
+		planOf[feature] = err
+		return err
+	}
 	if out, err := o.Git(o.Root, "symbolic-ref", "--short", "HEAD"); err == nil {
 		st.RamaActual = strings.TrimSpace(out)
 	}
@@ -174,7 +202,12 @@ func Build(o Options) (State, error) {
 			st.Avisos = append(st.Avisos, fmt.Sprintf("stories.json: id %q inválido; la historia se omite", s.ID))
 			continue
 		}
-		v := StoryView{ID: s.ID, Epica: s.Epica, Titulo: s.Titulo, Criterios: s.Criterios, Eventos: []runlog.Event{}}
+		v := StoryView{ID: s.ID, Epica: s.Epica, Titulo: s.Titulo, Criterios: s.Criterios, Eventos: []runlog.Event{}, Feature: epicFeature[s.Epica]}
+		if err := planReady(v.Feature); err != nil {
+			v.PlanFalta = err.Error()
+		} else {
+			v.PlanListo = true
+		}
 		branch := "feat/" + strings.ToLower(s.ID)
 		ref, hasBranch := branches[branch]
 		if hasBranch {
@@ -201,6 +234,7 @@ func Build(o Options) (State, error) {
 		}
 	}
 
+	st.Incrementos = featuresPlanning(runeDir, st.Epicas, st.Historias, &st.Avisos)
 	st.Reporte = runlog.Summarize(all)
 	byID := map[string]runlog.StoryReport{}
 	for _, r := range st.Reporte.Historias {
@@ -302,6 +336,12 @@ func planning(runeDir string, avisos *[]string) []PlanStep {
 	for i := range steps {
 		steps[i].Skills = stages[steps[i].Etapa]
 	}
+	addApprovals(runeDir, steps, avisos)
+	return steps
+}
+
+// addApprovals completa el estado de la aprobación de los pasos aprobables.
+func addApprovals(runeDir string, steps []PlanStep, avisos *[]string) {
 	for i := range steps {
 		if !steps[i].Aprobable {
 			continue
@@ -320,7 +360,51 @@ func planning(runeDir string, avisos *[]string) []PlanStep {
 		}
 		steps[i].Aprobacion = view
 	}
-	return steps
+}
+
+// featuresPlanning arma la planeación de cada incremento de .rune/features:
+// su contexto, el dominio (que es del proyecto), su PRD, sus cambios de
+// arquitectura si los tiene, y sus épicas e historias.
+func featuresPlanning(runeDir string, epics []EpicView, stories []StoryView, avisos *[]string) []FeatureView {
+	features, err := spec.Features(runeDir)
+	if err != nil {
+		*avisos = append(*avisos, err.Error())
+	}
+	out := []FeatureView{}
+	for _, f := range features {
+		dir := spec.FeaturesDir + "/" + f + "/"
+		exists := func(rel string) bool {
+			info, err := os.Stat(filepath.Join(runeDir, rel))
+			return err == nil && info.Size() > 0
+		}
+		hasEpics, hasStories := false, false
+		inFeature := map[string]bool{}
+		for _, e := range epics {
+			if e.Feature == f {
+				hasEpics = true
+				inFeature[e.ID] = true
+			}
+		}
+		for _, s := range stories {
+			if inFeature[s.Epica] {
+				hasStories = true
+			}
+		}
+		arch := dir + "architecture.md"
+		steps := []PlanStep{
+			{ID: "contexto/" + f, Titulo: "Contexto", Archivo: dir + "context.md", Listo: exists(dir + "context.md"), Etapa: "analista"},
+			{ID: "dominio", Titulo: "Dominio", Archivo: spec.DomainFile, Listo: exists(spec.DomainFile), Aprobable: true, Etapa: "analista"},
+			{ID: spec.StageID("prd", f), Titulo: "PRD", Archivo: dir + "prd.md", Listo: exists(dir + "prd.md"), Aprobable: true, Etapa: "ba"},
+			// Sin cambios de arquitectura, el incremento usa la base y no
+			// hay nada que aprobar.
+			{ID: spec.StageID("arquitectura", f), Titulo: "Cambios de arquitectura", Archivo: arch, Listo: exists(arch), Aprobable: exists(arch), Etapa: "arquitecto"},
+			{ID: "epicas/" + f, Titulo: "Épicas", Archivo: "epics/", Listo: hasEpics, Etapa: "planificador"},
+			{ID: "historias/" + f, Titulo: "Historias", Archivo: "stories.json", Listo: hasStories, Etapa: "planificador"},
+		}
+		addApprovals(runeDir, steps, avisos)
+		out = append(out, FeatureView{ID: f, Planeacion: steps})
+	}
+	return out
 }
 
 // storyBranches devuelve las ramas feat/... por nombre corto. Si existe la
@@ -404,7 +488,7 @@ func loadEpics(runeDir string, avisos *[]string) []EpicView {
 			*avisos = append(*avisos, filepath.Base(p)+": "+err.Error())
 			continue
 		}
-		epics = append(epics, EpicView{ID: e.ID, Titulo: e.Titulo})
+		epics = append(epics, EpicView{ID: e.ID, Titulo: e.Titulo, Feature: e.Feature})
 	}
 	return epics
 }

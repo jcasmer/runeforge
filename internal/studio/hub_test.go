@@ -3,6 +3,7 @@ package studio
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -227,6 +228,11 @@ func TestExecute(t *testing.T) {
 		{"id":"EP-02-H1","epica":"EP-02","titulo":"c","criterios":["c"],"pasa":false,"intentos":3}]}`)
 	mustWrite(t, filepath.Join(runeDir, "prd.md"), "# PRD")
 	mustWrite(t, filepath.Join(runeDir, "architecture.md"), "# Arq")
+	epic := func(id, extra string) string {
+		return "---\nid: " + id + "\ntitulo: t\nskills: [go-testing]\nhooks: []\nlisto_cuando:\n  - listo\n" + extra + "---\n"
+	}
+	mustWrite(t, filepath.Join(runeDir, "epics", "EP-01.md"), epic("EP-01", ""))
+	mustWrite(t, filepath.Join(runeDir, "epics", "EP-02.md"), epic("EP-02", ""))
 	var ran []string
 	srv := Server{
 		Build: func() (State, error) { return Build(Options{Root: root, Git: fakeGit("main", nil, nil)}) }, Files: Web(),
@@ -235,7 +241,7 @@ func TestExecute(t *testing.T) {
 	}
 	h := srv.Handler()
 
-	if rec := post(h, "/api/ejecutar", `{"historia":"EP-01-H2"}`); rec.Code != 409 || !strings.Contains(rec.Body.String(), "primero aprueba el PRD") {
+	if rec := post(h, "/api/ejecutar", `{"historia":"EP-01-H2"}`); rec.Code != 409 || !strings.Contains(rec.Body.String(), "falta aprobar el PRD") {
 		t.Fatalf("sin aprobaciones no se ejecuta: %d %s", rec.Code, rec.Body.String())
 	}
 	for _, etapa := range []string{"prd", "arquitectura"} {
@@ -315,5 +321,132 @@ func TestInitProjectCannotCreate(t *testing.T) {
 	}
 	if err := (&Hub{}).forget("x"); err != nil {
 		t.Fatal("sin archivo de recientes no hay nada que olvidar")
+	}
+}
+
+func TestExecuteFeature(t *testing.T) {
+	root := t.TempDir()
+	runeDir := filepath.Join(root, ".rune")
+	mustWrite(t, filepath.Join(runeDir, "stories.json"), `{"historias":[
+		{"id":"EP-04-H1","epica":"EP-04","titulo":"a","criterios":["c"],"pasa":false,"intentos":0}]}`)
+	mustWrite(t, filepath.Join(runeDir, "prd.md"), "# PRD")
+	mustWrite(t, filepath.Join(runeDir, "architecture.md"), "# Arq")
+	mustWrite(t, filepath.Join(runeDir, "features", "reembolsos", "prd.md"), "# PRD reembolsos")
+	mustWrite(t, filepath.Join(runeDir, "epics", "EP-04.md"), "---\nid: EP-04\ntitulo: t\nskills: [go-testing]\nhooks: []\nlisto_cuando:\n  - listo\nfeature: reembolsos\n---\n")
+	for _, etapa := range []string{"prd", "arquitectura"} {
+		if _, err := spec.Approve(runeDir, etapa, "Juan", "", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ran []string
+	h := Server{
+		Build: func() (State, error) { return Build(Options{Root: root, Git: fakeGit("main", nil, nil)}) }, Files: Web(),
+		RuneDir: runeDir, Token: "secreto",
+		Run: func(prompt string) error { ran = append(ran, prompt); return nil },
+	}.Handler()
+	for _, body := range []string{`{"historia":"EP-04-H1"}`, `{"epica":"EP-04"}`} {
+		if rec := post(h, "/api/ejecutar", body); rec.Code != 409 || !strings.Contains(rec.Body.String(), "PRD del incremento reembolsos") {
+			t.Fatalf("%s sin el PRD del incremento: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	if _, err := spec.Approve(runeDir, "prd/reembolsos", "Juan", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"historia":"EP-04-H1"}`, `{"epica":"EP-04"}`} {
+		if rec := post(h, "/api/ejecutar", body); rec.Code != 200 {
+			t.Fatalf("%s con el plan aprobado: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	if strings.Join(ran, ",") != "/rune:historia EP-04-H1,/rune:epica EP-04" {
+		t.Fatalf("comandos: %v", ran)
+	}
+}
+
+func TestBuildFeatures(t *testing.T) {
+	root := t.TempDir()
+	runeDir := filepath.Join(root, ".rune")
+	epic := func(id, extra string) string {
+		return "---\nid: " + id + "\ntitulo: t " + id + "\nskills: [go-testing]\nhooks: []\nlisto_cuando:\n  - listo\n" + extra + "---\n"
+	}
+	mustWrite(t, filepath.Join(runeDir, "stories.json"), `{"historias":[
+		{"id":"EP-01-H1","epica":"EP-01","titulo":"a","criterios":["c"],"pasa":false,"intentos":0},
+		{"id":"EP-04-H1","epica":"EP-04","titulo":"b","criterios":["c"],"pasa":false,"intentos":0}]}`)
+	mustWrite(t, filepath.Join(runeDir, "prd.md"), "# PRD")
+	mustWrite(t, filepath.Join(runeDir, "architecture.md"), "# Arq")
+	mustWrite(t, filepath.Join(runeDir, "epics", "EP-01.md"), epic("EP-01", ""))
+	mustWrite(t, filepath.Join(runeDir, "epics", "EP-04.md"), epic("EP-04", "feature: reembolsos\n"))
+	mustWrite(t, filepath.Join(runeDir, "features", "reembolsos", "context.md"), "# Contexto")
+	mustWrite(t, filepath.Join(runeDir, "features", "reembolsos", "prd.md"), "# PRD reembolsos")
+	mustWrite(t, filepath.Join(runeDir, "features", "vacio", "context.md"), "# Solo contexto")
+	for _, etapa := range []string{"prd", "arquitectura"} {
+		if _, err := spec.Approve(runeDir, etapa, "Juan", "", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := Build(Options{Root: root, Git: fakeGit("main", nil, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Incrementos) != 2 || st.Incrementos[0].ID != "reembolsos" || st.Incrementos[1].ID != "vacio" {
+		t.Fatalf("incrementos: %+v", st.Incrementos)
+	}
+	got := map[string]string{}
+	for _, p := range st.Incrementos[0].Planeacion {
+		v := fmt.Sprintf("listo=%v aprobable=%v", p.Listo, p.Aprobable)
+		if p.Aprobacion != nil {
+			v += " " + p.Aprobacion.Estado
+		}
+		got[p.ID] = v
+	}
+	want := map[string]string{
+		"contexto/reembolsos":     "listo=true aprobable=false",
+		"dominio":                 "listo=false aprobable=true falta",
+		"prd/reembolsos":          "listo=true aprobable=true falta",
+		"arquitectura/reembolsos": "listo=false aprobable=false",
+		"epicas/reembolsos":       "listo=true aprobable=false",
+		"historias/reembolsos":    "listo=true aprobable=false",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: %q, se esperaba %q", k, got[k], v)
+		}
+	}
+	for _, p := range st.Incrementos[1].Planeacion {
+		if (p.ID == "epicas/vacio" || p.ID == "historias/vacio") && p.Listo {
+			t.Errorf("un incremento sin épicas: %+v", p)
+		}
+	}
+	byID := map[string]StoryView{}
+	for _, h := range st.Historias {
+		byID[h.ID] = h
+	}
+	if h := byID["EP-01-H1"]; h.Feature != "" || !h.PlanListo {
+		t.Fatalf("historia de la base: %+v", h)
+	}
+	if h := byID["EP-04-H1"]; h.Feature != "reembolsos" || h.PlanListo || !strings.Contains(h.PlanFalta, "PRD del incremento reembolsos") {
+		t.Fatalf("historia del incremento: %+v", h)
+	}
+	if st.Epicas[1].Feature != "reembolsos" {
+		t.Fatalf("épicas: %+v", st.Epicas)
+	}
+
+	// Sin stories.json, los incrementos se muestran igual.
+	if err := os.Remove(filepath.Join(runeDir, "stories.json")); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Build(Options{Root: root, Git: fakeGit("main", nil, nil)})
+	if err != nil || len(st.Incrementos) != 2 {
+		t.Fatalf("sin historias: %+v %v", st.Incrementos, err)
+	}
+	for _, p := range st.Incrementos[0].Planeacion {
+		if p.ID == "historias/reembolsos" && p.Listo {
+			t.Fatal("sin stories.json no hay historias")
+		}
+	}
+
+	for etapa, want := range map[string]string{"prd/reembolsos": "PRD de reembolsos", "arquitectura/reembolsos": "Cambios de arquitectura de reembolsos"} {
+		if got := stageTitle(etapa); got != want {
+			t.Errorf("stageTitle(%q) = %q", etapa, got)
+		}
 	}
 }

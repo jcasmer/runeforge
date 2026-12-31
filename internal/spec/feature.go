@@ -103,3 +103,68 @@ func checkFeatures(dir string, epicFeature map[string]string) []error {
 	}
 	return errs
 }
+
+// EpicFeature devuelve el incremento de una épica, leyendo su encabezado en
+// epics/. Vacío: la épica es de la base.
+func EpicFeature(runeDir, epicID string) (string, error) {
+	if !ValidEpicID(epicID) {
+		return "", fmt.Errorf("id de épica inválido %q", epicID)
+	}
+	data, err := os.ReadFile(filepath.Join(runeDir, "epics", epicID+".md"))
+	if err != nil {
+		return "", fmt.Errorf("no se pudo leer la épica %s: %w", epicID, err)
+	}
+	e, err := ParseEpic(data)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", epicID, err)
+	}
+	return e.Feature, nil
+}
+
+// PlanReady dice si el plan sobre el que se implementa está aprobado. En la
+// base: el PRD y la arquitectura. En un incremento: la arquitectura base, el
+// PRD del incremento y, si el incremento cambia la arquitectura, también esos
+// cambios. Devuelve nil si está todo aprobado, o qué falta.
+func PlanReady(runeDir, feature string) error {
+	type need struct{ etapa, name string }
+	needs := []need{{"prd", "el PRD"}, {"arquitectura", "la arquitectura"}}
+	if feature != "" {
+		if !ValidFeature(feature) {
+			return fmt.Errorf("incremento inválido %q", feature)
+		}
+		needs = []need{
+			{"arquitectura", "la arquitectura base"},
+			{StageID("prd", feature), "el PRD del incremento " + feature},
+		}
+		if _, err := os.Stat(filepath.Join(runeDir, FeaturesDir, feature, Stages["arquitectura"])); err == nil {
+			needs = append(needs, need{StageID("arquitectura", feature), "los cambios de arquitectura del incremento " + feature})
+		}
+	}
+	for _, n := range needs {
+		_, st, err := ApprovalStatus(runeDir, n.etapa)
+		if err != nil {
+			return err
+		}
+		switch st {
+		case ApprovalStale:
+			return fmt.Errorf("%s cambió después de aprobarlo: hay que aprobarlo de nuevo", n.name)
+		case ApprovalMissing:
+			return fmt.Errorf("falta aprobar %s: no se implementa sobre un plan sin aprobar", n.name)
+		}
+	}
+	return nil
+}
+
+// StoryPlanReady es PlanReady para el incremento de la épica de una historia.
+func StoryPlanReady(runeDir, storyID string) error {
+	m := storyID
+	if !ValidStoryID(m) {
+		return fmt.Errorf("id de historia inválido %q", storyID)
+	}
+	epic := m[:strings.LastIndex(m, "-H")]
+	feature, err := EpicFeature(runeDir, epic)
+	if err != nil {
+		return err
+	}
+	return PlanReady(runeDir, feature)
+}

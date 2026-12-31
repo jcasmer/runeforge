@@ -29,7 +29,7 @@ Si quien te invoca te pide el dominio, escribes o actualizas solo `.rune/dominio
 4. Lista riesgos y preguntas abiertas que debe responder una persona.
 
 ## Salida
-Escribe solo `.rune/context.md` (o `.rune/fuentes/` en la recolección, o `.rune/dominio.md` en el paso de dominio), siguiendo la plantilla. No modifiques ningún otro archivo.
+Escribe solo `.rune/context.md` (o `.rune/fuentes/` en la recolección, o `.rune/dominio.md` en el paso de dominio), siguiendo la plantilla. En un incremento, el contexto va en `.rune/features/<nombre>/context.md` y describe lo que ya existe y lo toca el requerimiento nuevo: lee el PRD, la arquitectura y las épicas de la base, y el código que ya se construyó. No modifiques ningún otro archivo.
 
 ## Cuándo parar
 Cuando cada sección de la plantilla tenga contenido o diga explícitamente "no aplica". Si el requerimiento es ambiguo, anótalo en "Riesgos y dudas"; no lo resuelvas tú.

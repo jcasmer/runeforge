@@ -122,3 +122,70 @@ func TestFeaturesAndCheck(t *testing.T) {
 		t.Fatal("Features de un archivo")
 	}
 }
+
+func TestPlanReady(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, text string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	approve := func(etapa string) {
+		t.Helper()
+		if _, err := Approve(dir, etapa, "Juan", "", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	epic := func(id, extra string) string {
+		return "---\nid: " + id + "\ntitulo: t\nskills: [go-testing]\nhooks: []\nlisto_cuando:\n  - listo\n" + extra + "---\n"
+	}
+	write("prd.md", "# PRD")
+	write("architecture.md", "# Arq")
+	write("features/reembolsos/prd.md", "# PRD reembolsos")
+	write("epics/EP-01.md", epic("EP-01", ""))
+	write("epics/EP-04.md", epic("EP-04", "feature: reembolsos\n"))
+
+	check := func(err error, want string) {
+		t.Helper()
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Fatalf("%v, se esperaba %q", err, want)
+		}
+	}
+	check(PlanReady(dir, ""), "falta aprobar el PRD")
+	approve("prd")
+	check(PlanReady(dir, ""), "falta aprobar la arquitectura")
+	approve("arquitectura")
+	check(PlanReady(dir, ""), "")
+	check(StoryPlanReady(dir, "EP-01-H3"), "")
+
+	// El incremento necesita su PRD; la base aprobada no alcanza.
+	check(StoryPlanReady(dir, "EP-04-H1"), "el PRD del incremento reembolsos")
+	approve("prd/reembolsos")
+	check(StoryPlanReady(dir, "EP-04-H1"), "")
+	// Si el incremento cambia la arquitectura, esos cambios también.
+	write("features/reembolsos/architecture.md", "# Cambios")
+	check(PlanReady(dir, "reembolsos"), "los cambios de arquitectura del incremento reembolsos")
+	approve("arquitectura/reembolsos")
+	check(PlanReady(dir, "reembolsos"), "")
+	// Un cambio en la arquitectura base vence también el incremento.
+	write("architecture.md", "# Arq cambiada")
+	check(PlanReady(dir, "reembolsos"), "la arquitectura base cambió")
+
+	check(PlanReady(dir, "Mal"), "incremento inválido")
+	check(StoryPlanReady(dir, "nada"), "id de historia inválido")
+	check(StoryPlanReady(dir, "EP-09-H1"), "no se pudo leer la épica EP-09")
+	if _, err := EpicFeature(dir, "x"); err == nil {
+		t.Fatal("id de épica inválido")
+	}
+	write("epics/EP-05.md", "sin encabezado")
+	if _, err := EpicFeature(dir, "EP-05"); err == nil {
+		t.Fatal("épica sin encabezado")
+	}
+	write("approvals.json", "{roto")
+	check(PlanReady(dir, ""), "approvals.json")
+}

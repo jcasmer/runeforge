@@ -13,7 +13,8 @@ import (
 // execute abre una terminal con Claude Code corriendo /rune:historia o
 // /rune:epica. Es una acción de una persona: la terminal queda a la vista y
 // Claude Code sigue pidiendo permiso para cada comando, como si lo hubiera
-// escrito ella. Solo se ofrece con el PRD y la arquitectura aprobados.
+// escrito ella. Solo se ofrece con el plan aprobado: el PRD y la
+// arquitectura de la base o del incremento de la historia.
 func (s Server) execute(w http.ResponseWriter, r *http.Request) {
 	if !s.allowWrite(w, r) {
 		return
@@ -47,15 +48,6 @@ func (s Server) executePrompt(historia, epica string) (string, error) {
 	if (historia == "") == (epica == "") {
 		return "", errors.New("indica una historia o una épica")
 	}
-	for _, etapa := range []struct{ id, name string }{{"prd", "el PRD"}, {"arquitectura", "la arquitectura"}} {
-		_, st, err := spec.ApprovalStatus(s.RuneDir, etapa.id)
-		if err != nil {
-			return "", err
-		}
-		if st != spec.ApprovalApproved {
-			return "", fmt.Errorf("primero aprueba %s: no se implementa sobre un plan sin aprobar", etapa.name)
-		}
-	}
 	data, err := os.ReadFile(filepath.Join(s.RuneDir, "stories.json"))
 	if err != nil {
 		return "", errors.New("todavía no hay historias: corre /rune:feature")
@@ -74,6 +66,11 @@ func (s Server) executePrompt(historia, epica string) (string, error) {
 				if !pending(st) {
 					return "", fmt.Errorf("%s no está pendiente: ya pasó, tiene una decisión o llegó al tope", historia)
 				}
+				// El plan de su incremento (o de la base) tiene que estar
+				// aprobado.
+				if err := spec.StoryPlanReady(s.RuneDir, historia); err != nil {
+					return "", err
+				}
 				return "/rune:historia " + historia, nil
 			}
 		}
@@ -84,6 +81,13 @@ func (s Server) executePrompt(historia, epica string) (string, error) {
 	}
 	for _, st := range stories {
 		if st.Epica == epica && pending(st) {
+			feature, err := spec.EpicFeature(s.RuneDir, epica)
+			if err != nil {
+				return "", err
+			}
+			if err := spec.PlanReady(s.RuneDir, feature); err != nil {
+				return "", err
+			}
 			return "/rune:epica " + epica, nil
 		}
 	}
