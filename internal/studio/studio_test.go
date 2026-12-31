@@ -219,6 +219,7 @@ func testServer(t *testing.T) http.Handler {
 		Build:    func() (State, error) { return Build(Options{Root: root, Git: fakeGit("main", nil, nil)}) },
 		Interval: 20 * time.Millisecond,
 		Files:    Web(),
+		Run:      func(string) error { return nil },
 	}.Handler()
 }
 
@@ -286,6 +287,13 @@ func TestServerEvents(t *testing.T) {
 	for sc.Scan() && (estados < 1 || sinCambios < 2) {
 		line := sc.Text()
 		switch {
+		case strings.HasPrefix(line, "data: {"):
+			// La actualización en vivo trae lo mismo que /api/state: sin
+			// "ejecutar", el panel escondía los botones al primer evento.
+			var st State
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &st); err != nil || !st.Ejecutar {
+				t.Fatalf("el estado en vivo debe avisar que se puede ejecutar: %v %s", err, line)
+			}
 		case line == "event: estado":
 			estados++
 		case strings.HasPrefix(line, ": sin cambios"):
