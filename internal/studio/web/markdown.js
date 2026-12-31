@@ -57,7 +57,22 @@
   }
 
   const isTableSep = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
-  const cells = (l) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  // cells parte una fila de tabla por "|", sin contar los que van escapados
+  // (\|) ni los que están dentro de `código`.
+  function cells(l) {
+    const row = l.trim().replace(/^\|/, "").replace(/(^|[^\\])\|$/, "$1");
+    const out = [];
+    let cur = "", code = false;
+    for (let k = 0; k < row.length; k++) {
+      const ch = row[k];
+      if (ch === "\\" && row[k + 1] === "|") { cur += "|"; k++; continue; }
+      if (ch === "`") code = !code;
+      if (ch === "|" && !code) { out.push(cur.trim()); cur = ""; continue; }
+      cur += ch;
+    }
+    out.push(cur.trim());
+    return out;
+  }
   const listItem = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 
   function renderList(lines) {
@@ -65,14 +80,20 @@
     let html = "";
     const stack = [];
     for (const it of lines) {
-      while (stack.length && it.indent < stack[stack.length - 1].indent) {
+      const tag = it.ordered ? "ol" : "ul";
+      // Se sube de nivel solo si el elemento queda a la altura del nivel de
+      // arriba o más afuera; una sangría intermedia sigue en el nivel actual.
+      while (stack.length > 1 && it.indent < stack[stack.length - 1].indent && it.indent <= stack[stack.length - 2].indent) {
         html += "</li></" + stack.pop().tag + ">";
       }
       const top = stack[stack.length - 1];
       if (!top || it.indent > top.indent) {
-        const tag = it.ordered ? "ol" : "ul";
         stack.push({ indent: it.indent, tag });
         html += "<" + tag + ">";
+      } else if (top.tag !== tag) {
+        // Mismo nivel, otro tipo de lista: se cierra una y empieza la otra.
+        html += "</li></" + top.tag + "><" + tag + ">";
+        top.tag = tag;
       } else {
         html += "</li>";
       }

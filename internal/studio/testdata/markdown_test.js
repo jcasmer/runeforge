@@ -26,7 +26,14 @@ const cases = [
   // Los marcadores internos que traiga el documento se descartan.
   ["x \u00000\u0000 y \u00011\u0001", "<p>x 0 y 1</p>"],
   ["> [**a**](mailto:a@b.c) `<i>`", '<blockquote><p><a href="mailto:a@b.c" target="_blank" rel="noopener noreferrer"><strong>a</strong></a> <code>&lt;i&gt;</code></p></blockquote>'],
-  ["| `a|` |\n|---|\n| b |", null],
+  // Un | dentro de código o escapado no parte la celda.
+  ["| op | uso |\n|---|---|\n| `a|b` | x \\| y |", '<div class="md-table"><table><thead><tr><th>op</th><th>uso</th></tr></thead><tbody><tr><td><code>a|b</code></td><td>x | y</td></tr></tbody></table></div>'],
+  // Una sangría intermedia sigue en el nivel de adentro.
+  ["- a\n    - b\n  - c\n- d", "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>"],
+  // Sangría menor que la del primer elemento: sigue en el mismo nivel.
+  ["  - a\n- b", "<ul><li>a</li><li>b</li></ul>"],
+  // Mezclar - y 1. al mismo nivel cambia de tipo de lista.
+  ["- a\n1. b\n2. c", "<ul><li>a</li></ul><ol><li>b</li><li>c</li></ol>"],
 ];
 let fail = 0;
 for (const [src, want] of cases) {
