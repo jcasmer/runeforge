@@ -53,6 +53,20 @@ func TestParseDomain(t *testing.T) {
 	}
 }
 
+func TestParseDomainCodeBlock(t *testing.T) {
+	doc := "### RN-01: Formato del archivo\nEl archivo empieza así:\n\n```\n# encabezado del CSV\n## RN-99 no es una regla\nfecha;monto\n```\n\n- Fuente: requerimiento\n\n### RN-02: Otra\nTexto.\n- Fuente: requerimiento\n"
+	d, errs := ParseDomain([]byte(doc))
+	if len(errs) != 0 || len(d.Reglas) != 2 {
+		t.Fatalf("un # dentro de un bloque de código no corta la regla: %+v %v", d.Reglas, errs)
+	}
+	if !strings.Contains(d.Reglas[0].Texto, "fecha;monto") || d.Reglas[0].Fuente != "requerimiento" {
+		t.Fatalf("regla con código: %+v", d.Reglas[0])
+	}
+	if _, errs := ParseDomain([]byte("### RN-01: a\nx\n~~~\n# sin cerrar\n- Fuente: y\n")); len(errs) == 0 || !strings.Contains(errs[len(errs)-1].Error(), "no se cierra") {
+		t.Fatalf("bloque sin cerrar: %v", errs)
+	}
+}
+
 func TestParseDomainErrors(t *testing.T) {
 	for name, tc := range map[string]struct{ doc, want string }{
 		"sin reglas":       {"# Dominio\n\nnada\n", "no hay reglas"},
@@ -120,6 +134,15 @@ func TestValidateDomainRefs(t *testing.T) {
 	got := strings.Join(msgs, "\n")
 	if len(errs) != 2 || !strings.Contains(got, "prd.md cita RN-07, que no está en dominio.md") || !strings.Contains(got, "stories.json: EP-01-H1 cita RN-08") {
 		t.Fatalf("con dominio: %s", got)
+	}
+
+	// El PRD de un incremento también se revisa.
+	write("features/reembolsos/prd.md", "- [ ] Dado un reembolso (RN-11)\n")
+	if errs := checkDomainRefs(dir, nil); len(errs) != 2 || !strings.Contains(errs[1].Error(), "features/reembolsos/prd.md cita RN-11") {
+		t.Fatalf("PRD de un incremento: %v", errs)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "features")); err != nil {
+		t.Fatal(err)
 	}
 
 	write("dominio.md", "### RN-01: a\nx\n")

@@ -30,7 +30,7 @@ var Stages = map[string]string{
 var StageNames = []string{"fuentes", "dominio", "prd", "arquitectura"}
 
 func unknownStage(etapa string) error {
-	return fmt.Errorf("etapa desconocida %q: se aprueban %s", etapa, strings.Join(StageNames, ", "))
+	return fmt.Errorf("etapa desconocida %q: se aprueban %s, y prd o arquitectura de un incremento con -feature", etapa, strings.Join(StageNames, ", "))
 }
 
 // Approval es una aprobación: quién aprobó qué versión del documento.
@@ -66,7 +66,7 @@ func ParseApprovals(data []byte) ([]Approval, error) {
 		return nil, fmt.Errorf("%s inválido: %w", ApprovalsFile, err)
 	}
 	for i, a := range f.Aprobaciones {
-		if _, ok := Stages[a.Etapa]; !ok {
+		if _, ok := StageFile(a.Etapa); !ok {
 			return nil, fmt.Errorf("%s: aprobación %d con etapa desconocida %q", ApprovalsFile, i, a.Etapa)
 		}
 		if len(a.SHA256) != 64 || a.Por == "" || a.Fecha.IsZero() {
@@ -88,7 +88,7 @@ func loadApprovals(runeDir string) ([]Approval, error) {
 }
 
 func docHash(runeDir, etapa string) (string, string, error) {
-	file, ok := Stages[etapa]
+	file, ok := StageFile(etapa)
 	if !ok {
 		return "", "", unknownStage(etapa)
 	}
@@ -133,7 +133,7 @@ func Approve(runeDir, etapa, por, nota string, now time.Time) (Approval, error) 
 // ya se revisaron, no con una lectura nueva: lo aprobado es exactamente lo
 // que se revisó.
 func ApproveFiles(runeDir, etapa string, files map[string][]byte, por, nota string, now time.Time) (Approval, error) {
-	file, ok := Stages[etapa]
+	file, ok := StageFile(etapa)
 	if !ok {
 		return Approval{}, unknownStage(etapa)
 	}
@@ -170,7 +170,7 @@ func approveHash(runeDir, etapa, file, hash, por, nota string, now time.Time) (A
 // ApprovalStatus dice si la etapa está aprobada para la versión actual del
 // documento. Devuelve la última aprobación de la etapa, si hay.
 func ApprovalStatus(runeDir, etapa string) (Approval, ApprovalState, error) {
-	if _, ok := Stages[etapa]; !ok {
+	if _, ok := StageFile(etapa); !ok {
 		return Approval{}, 0, unknownStage(etapa)
 	}
 	list, err := loadApprovals(runeDir)
@@ -196,7 +196,7 @@ func ApprovalStatus(runeDir, etapa string) (Approval, ApprovalState, error) {
 // DocText devuelve lo que una persona revisa antes de aprobar una etapa: el
 // documento, o el corpus completo en la etapa de fuentes.
 func DocText(runeDir, etapa string) (string, error) {
-	file, ok := Stages[etapa]
+	file, ok := StageFile(etapa)
 	if !ok {
 		return "", unknownStage(etapa)
 	}

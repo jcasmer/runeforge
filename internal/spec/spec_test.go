@@ -55,6 +55,24 @@ func TestParseEpicReadsFields(t *testing.T) {
 	}
 }
 
+func TestEpicFeature(t *testing.T) {
+	e, err := ParseEpic([]byte(strings.Replace(validEpic, "hooks: []", "hooks: []\nfeature: reembolsos", 1)))
+	if err != nil || e.Feature != "reembolsos" {
+		t.Fatalf("feature: %+v %v", e, err)
+	}
+	if errs := e.Validate(catalog); len(errs) != 0 {
+		t.Fatalf("una feature válida: %v", errs)
+	}
+	e.Feature = "Mal Nombre"
+	errs := e.Validate(catalog)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "nombre de un incremento") {
+		t.Fatalf("feature inválida: %v", errs)
+	}
+	if base, _ := ParseEpic([]byte(validEpic)); base.Feature != "" {
+		t.Fatal("sin feature, la épica es de la base")
+	}
+}
+
 func TestParseEpicShape(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -64,6 +82,7 @@ func TestParseEpicShape(t *testing.T) {
 		{"falta listo_cuando", [2]string{"listo_cuando:\n  - pruebas de conciliación en verde\n", ""}, `falta "listo_cuando"`},
 		{"skills como texto", [2]string{"skills: [go-hexagonal, go-testing]", "skills: go-hexagonal"}, `"skills" debe ser una lista`},
 		{"clave desconocida", [2]string{"hooks: []", "hooks: []\nprioridad: alta"}, "claves desconocidas"},
+		{"feature como lista", [2]string{"hooks: []", "hooks: []\nfeature: [a, b]"}, `"feature" debe ser un texto`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

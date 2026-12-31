@@ -19,7 +19,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
 | 2.8 Runeforge Studio | Panel local para ver y aprobar el flujo, como aplicación de escritorio | Hecho: ver, aprobar, decidir, checkpoints, ventana de aplicación y binarios |
 | 2.9 Skills por etapa | Cada etapa con sus skills, también propias del proyecto, y la recolección de documentos | Hecho |
-| 2.10 Dominio y planeación por incrementos | Reglas de negocio numeradas que el PRD y las historias citan, y requerimientos nuevos sobre un proyecto que ya existe | En curso: dominio hecho |
+| 2.10 Dominio y planeación por incrementos | Reglas de negocio numeradas que el PRD y las historias citan, y requerimientos nuevos sobre un proyecto que ya existe | En curso: dominio, y carpetas y aprobaciones por incremento |
 
 ## Instalación
 
@@ -170,6 +170,29 @@ Un pago no puede quedar asociado a dos líneas del extracto.
 
 En un proyecto que ya tenía el PRD aprobado antes de este paso, el dominio es opcional: `/rune:feature` te lo ofrece.
 
+### Incrementos
+
+Un requerimiento nuevo sobre un proyecto que ya tiene planeación no reescribe lo anterior: queda en su propia carpeta.
+
+```
+.rune/
+  dominio.md            del proyecto: se actualiza en cada requerimiento
+  context.md prd.md     la base: el primer requerimiento
+  architecture.md       la arquitectura base
+  features/
+    reembolsos/         un incremento
+      context.md prd.md
+      architecture.md   solo los cambios, si los hay
+  epics/                EP-01..EP-03 de la base, EP-04.. del incremento
+  stories.json          todas las historias
+```
+
+- **Aprobaciones por incremento.** El PRD y los cambios de arquitectura de un incremento se aprueban aparte: `rune approve prd -feature reembolsos`. Aprobar un incremento no toca las aprobaciones de la base.
+- **Épicas del incremento.** Las épicas siguen numerándose y declaran su incremento con `feature: reembolsos` en el encabezado. `rune validate` revisa que cada incremento tenga su PRD y que cada épica apunte a uno que existe.
+- **Historias nuevas.** El planificador no edita `stories.json`: escribe sus historias en `.rune/historias-nuevas.json` y `rune story add` las valida y las agrega. Las historias que ya existen, con sus intentos, no se tocan.
+
+El flujo de `/rune:feature` para incrementos y su vista en Studio llegan en la siguiente entrega.
+
 ![La recolección como primer paso de la planeación en Runeforge Studio](docs/studio-fuentes.png)
 
 ![Subir archivos, indicar rutas y preparar las fuentes desde Runeforge Studio](docs/studio-bandeja.png)
@@ -198,8 +221,9 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune fuentes preparar` | Convierte Word y Excel a texto y revisa qué se puede leer; `listar` muestra rutas, bandeja y resultado |
 | `rune fuentes check` | Revisa el corpus de la recolección: índice, resúmenes, archivos sueltos y secretos |
 | `rune dominio check` | Revisa `dominio.md` y muestra qué historias cubren cada regla de negocio |
-| `rune approve <fuentes\|dominio\|prd\|arquitectura>` | Aprueba la versión actual del documento (solo una persona; dentro de Claude Code está bloqueado) |
+| `rune approve <fuentes\|dominio\|prd\|arquitectura> [-feature nombre]` | Aprueba la versión actual del documento; con `-feature`, el PRD o la arquitectura de un incremento (solo una persona; dentro de Claude Code está bloqueado) |
 | `rune approval status <etapa>` | 0 aprobada, 1 falta, 3 venció porque el documento cambió |
+| `rune story add <archivo>` | Valida las historias nuevas del planificador y las agrega a `stories.json`, sin tocar las que ya existen |
 | `rune story decide <id> <decisión> -motivo "…"` | `otro-intento`, `replanear`, `descartar` o `reactivar` (solo una persona) |
 | `rune checkpoint <id> <nombre>` | Marca el commit actual como un punto al que se puede volver (`list` para verlos) |
 | `rune checkpoint restore <id> <nombre> -motivo "…"` | Vuelve a un checkpoint con un commit nuevo (solo una persona) |

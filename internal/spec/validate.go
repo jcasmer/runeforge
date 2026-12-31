@@ -58,6 +58,7 @@ func ValidateDir(dir, skillsDir string) []error {
 
 	var errs []error
 	epics := map[string]bool{}
+	epicFeature := map[string]string{}
 	for _, p := range paths {
 		name := filepath.Base(p)
 		data, err := os.ReadFile(p)
@@ -82,6 +83,7 @@ func ValidateDir(dir, skillsDir string) []error {
 			errs = append(errs, fmt.Errorf("%s: la épica %s está repetida", name, e.ID))
 		}
 		epics[e.ID] = true
+		epicFeature[e.ID] = e.Feature
 		if want := e.ID + ".md"; name != want {
 			errs = append(errs, fmt.Errorf("%s: el archivo debería llamarse %s", name, want))
 		}
@@ -118,6 +120,9 @@ func ValidateDir(dir, skillsDir string) []error {
 	// Las reglas de negocio que citan el PRD y las historias tienen que
 	// estar en dominio.md.
 	errs = append(errs, checkDomainRefs(dir, stories)...)
+	// Los incrementos: cada carpeta con su PRD y las épicas apuntando a uno
+	// que existe.
+	errs = append(errs, checkFeatures(dir, epicFeature)...)
 	return errs
 }
 
