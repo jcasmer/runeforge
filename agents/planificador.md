@@ -18,6 +18,10 @@ Eres el planificador. Conviertes el diseño en trabajo que un agente puede hacer
 4. Parte cada épica en historias pequeñas. Cada historia lleva criterios tomados de los criterios Dado / Cuando / Entonces del PRD.
 5. Marca en el cuerpo de la épica qué historias dependen de otras.
 
+## Reglas
+- No agregues requisitos, historias ni pruebas que la etapa anterior no pide. Si ves algo útil que falta, propónlo en una sección "Sugerencias" para que una persona lo apruebe; no lo incluyas por tu cuenta.
+- Cada historia sale de criterios del PRD aprobado. Una prueba técnica que no corresponde a un criterio va en Sugerencias.
+
 ## Salida
 - `.runeforge/epics/EP-XX.md`, uno por épica, con el nombre igual a su id.
 - `.runeforge/stories.json`, con todas las historias en `pasa: false` e `intentos: 0`.
