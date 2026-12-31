@@ -37,15 +37,18 @@ jobs:
       issues: write
       actions: read
       id-token: write
+    # Solo datos, sin tokens: el env del job llega también al agente.
     env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       BRANCH: ${{ github.event.workflow_run.head_branch }}
       RUN_ID: ${{ github.event.workflow_run.id }}
       WORKFLOW: ${{ github.event.workflow_run.name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
+      # Los secretos van solo en el paso que los usa, nunca en el env del
+      # job: así no llegan al entorno del agente.
       - name: Comprobar credencial de Claude
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
             echo "::error::Falta el secreto ANTHROPIC_API_KEY o CLAUDE_CODE_OAUTH_TOKEN."
@@ -67,6 +70,8 @@ jobs:
 
       - name: Historia y PR
         id: story
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           id=$(rune story id -branch "$BRANCH")
           pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
@@ -78,11 +83,14 @@ jobs:
       - name: Hallazgos
         if: steps.story.outputs.estado == '1' && steps.story.outputs.pr != ''
         env:
+          GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.story.outputs.pr }}
         run: |
           if [ "$WORKFLOW" = "Revisión" ]; then
-            gh pr view "$PR" --json comments \
-              --jq '[.comments[] | select(.body | contains("## Veredicto"))] | last | .body' > rune-hallazgos.md
+            # Solo la revisión que publicó el workflow, no un comentario
+            # cualquiera con "## Veredicto".
+            gh api "repos/${{ github.repository }}/issues/$PR/comments" \
+              --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | contains("## Veredicto")))] | last | .body' > rune-hallazgos.md
           else
             gh run view "$RUN_ID" --log-failed | tail -c 20000 > rune-hallazgos.md
           fi
@@ -119,6 +127,7 @@ jobs:
       - name: Tope de intentos
         if: always() && steps.story.outputs.pr != ''
         env:
+          GH_TOKEN: ${{ github.token }}
           ID: ${{ steps.story.outputs.id }}
           PR: ${{ steps.story.outputs.pr }}
         run: |

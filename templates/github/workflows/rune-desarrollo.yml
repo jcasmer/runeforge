@@ -28,14 +28,17 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
+    # Solo datos, sin tokens: el env del job llega también al agente.
     env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       ISSUE: ${{ github.event.issue.number }}
       BASE: ${{ github.event.repository.default_branch }}
-      GH_TOKEN: ${{ github.token }}
     steps:
+      # Los secretos van solo en el paso que los usa, nunca en el env del
+      # job: así no llegan al entorno del agente.
       - name: Comprobar credencial de Claude
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
             echo "::error::Falta el secreto ANTHROPIC_API_KEY o CLAUDE_CODE_OAUTH_TOKEN."
@@ -117,6 +120,7 @@ jobs:
       - name: Tope de intentos
         if: always() && steps.story.outputs.id != ''
         env:
+          GH_TOKEN: ${{ github.token }}
           ID: ${{ steps.story.outputs.id }}
         run: |
           code=0; rune story status "$ID" || code=$?

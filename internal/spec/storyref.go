@@ -27,7 +27,8 @@ func StoryIDFromIssue(body string) (string, error) {
 			inSection = strings.EqualFold(strings.TrimSpace(strings.TrimLeft(line, "#")), issueStorySection)
 			continue
 		}
-		if !inSection || line == "" {
+		// GitHub deja comentarios HTML en algunos formularios: no son el id.
+		if !inSection || line == "" || strings.HasPrefix(line, "<!--") {
 			continue
 		}
 		id := strings.ToUpper(strings.Trim(line, "`*_ "))

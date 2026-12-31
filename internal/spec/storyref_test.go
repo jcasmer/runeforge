@@ -14,6 +14,7 @@ func TestStoryIDFromIssue(t *testing.T) {
 	}{
 		{"formulario de GitHub", "### Id de la historia\n\nEP-01-H2\n\n### Contexto\n\n_No response_\n", "EP-01-H2", ""},
 		{"en minúsculas y con comillas", "### Id de la historia\n\n`ep-03-h10`\n", "EP-03-H10", ""},
+		{"con comentario HTML", "### Id de la historia\n\n<!-- de la plantilla -->\nEP-04-H1\n", "EP-04-H1", ""},
 		{"sin la sección", "Implementa la conciliación.\n", "", "no tiene la sección"},
 		{"sección vacía", "### Id de la historia\n\n### Contexto\nalgo\n", "", "no indica el id"},
 		{"sin respuesta", "### Id de la historia\n\n_No response_\n", "", "id de historia inválido"},
