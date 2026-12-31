@@ -1,0 +1,104 @@
+package runeforge
+
+import (
+	"io/fs"
+	"strings"
+	"testing"
+)
+
+// TestGitHubTemplatesLeastPrivilege revisa las reglas de seguridad de los
+// workflows que copia rune init -github.
+func TestGitHubTemplatesLeastPrivilege(t *testing.T) {
+	src := GitHubTemplates()
+	workflows, err := fs.Glob(src, "workflows/*.yml")
+	if err != nil || len(workflows) != 3 {
+		t.Fatalf("se esperaban 3 workflows, hay %v (%v)", workflows, err)
+	}
+	for _, w := range workflows {
+		data, err := fs.ReadFile(src, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		if !strings.Contains(text, "\npermissions:\n  contents: read\n") {
+			t.Errorf("%s: los permisos por defecto deben ser contents: read", w)
+		}
+		for _, forbidden := range []string{"workflows: write", "administration:", "pull_request_target", "github_token: ${{"} {
+			if strings.Contains(text, forbidden) {
+				t.Errorf("%s: no debe contener %q", w, forbidden)
+			}
+		}
+		if strings.Contains(text, "contents: write") && !strings.Contains(text, "persist-credentials: false") {
+			t.Errorf("%s: un workflow que escribe debe hacer checkout sin credenciales guardadas", w)
+		}
+		if leak := sharedEnvLeak(text); leak != "" {
+			t.Errorf("%s: %q está en un env compartido; los tokens y secretos van solo en el paso que los usa", w, leak)
+		}
+		if !strings.Contains(text, `plugins: "rune@runeforge"`) {
+			t.Errorf("%s: debe instalar el plugin desde el marketplace", w)
+		}
+	}
+	if _, err := fs.Stat(src, "ISSUE_TEMPLATE/historia.yml"); err != nil {
+		t.Fatal("falta la plantilla de issue")
+	}
+}
+
+func TestProjectTemplateIsACopy(t *testing.T) {
+	a := ProjectTemplate()
+	if len(a) == 0 {
+		t.Fatal("la plantilla de project.yaml está vacía")
+	}
+	a[0] = 'X'
+	if ProjectTemplate()[0] == 'X' {
+		t.Fatal("ProjectTemplate debe devolver una copia")
+	}
+}
+
+// sharedEnvLeak busca un token o secreto en el env del workflow (columna 0) o
+// de un job (4 espacios). Ese env llega a todos los pasos, también al del
+// agente, que tiene Bash y lee texto de terceros.
+func sharedEnvLeak(workflow string) string {
+	inEnv := false
+	envIndent := 0
+	for _, line := range strings.Split(workflow, "\n") {
+		trimmed := strings.TrimLeft(line, " ")
+		indent := len(line) - len(trimmed)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if trimmed == "env:" && (indent == 0 || indent == 4) {
+			inEnv, envIndent = true, indent
+			continue
+		}
+		if inEnv && indent <= envIndent {
+			inEnv = false
+		}
+		if inEnv {
+			lower := strings.ToLower(trimmed)
+			if strings.Contains(lower, "secrets.") || strings.Contains(lower, "token") {
+				return trimmed
+			}
+		}
+	}
+	return ""
+}
+
+func TestSharedEnvLeak(t *testing.T) {
+	tests := []struct {
+		name     string
+		workflow string
+		leak     bool
+	}{
+		{"token en el env del job", "jobs:\n  a:\n    env:\n      GH_TOKEN: ${{ github.token }}\n    steps:\n", true},
+		{"secreto en el env del workflow", "env:\n  KEY: ${{ secrets.ANTHROPIC_API_KEY }}\njobs:\n", true},
+		{"solo datos en el env del job", "jobs:\n  a:\n    env:\n      ISSUE: ${{ github.event.issue.number }}\n    steps:\n", false},
+		{"token en el env de un paso", "jobs:\n  a:\n    steps:\n      - name: x\n        env:\n          GH_TOKEN: ${{ github.token }}\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sharedEnvLeak(tt.workflow) != ""; got != tt.leak {
+				t.Fatalf("leak = %t, se esperaba %t", got, tt.leak)
+			}
+		})
+	}
+}

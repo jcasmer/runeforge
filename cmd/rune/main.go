@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,10 +20,12 @@ const usage = `Uso: rune <comando> [opciones]
 
 Comandos:
   version                    muestra la versión
-  init                       crea .rune/project.yaml desde la plantilla, si no existe
+  init [-github]             crea .rune/project.yaml (y con -github, los workflows) si no existen
   doctor                     comprueba que el proyecto esté listo para el flujo
   validate                   valida épicas, historias y project.yaml de una carpeta .rune
   story mark <id> -pasa=...  registra el resultado de un intento de una historia
+  story status <id>          0 si pasó, 1 si está pendiente, 3 si llegó al tope
+  story id -issue|-branch    saca el id de la historia de un issue o de una rama
   cover -min <N> <perfil>    falla si la cobertura de un perfil de Go queda bajo N
   cover -base <b> <perfil>   falla si la cobertura baja respecto al perfil base
   review check <archivo>     lee el veredicto de una revisión: 0 aprobada, 1 con hallazgos
@@ -94,25 +97,54 @@ func initCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	root := fs.String("root", ".", "raíz del proyecto")
+	github := fs.Bool("github", false, "copia también los workflows y la plantilla de issue a .github")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
 	path := filepath.Join(*root, ".rune", "project.yaml")
+	if err := writeIfMissing(path, runeforge.ProjectTemplate(), stdout); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if *github {
+		if err := copyGitHubTemplates(filepath.Join(*root, ".github"), stdout); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		_, _ = fmt.Fprintln(stdout, "\nFalta en GitHub: la Claude GitHub App, el secreto ANTHROPIC_API_KEY o CLAUDE_CODE_OAUTH_TOKEN y la etiqueta rune:historia.")
+	}
+	return 0
+}
+
+// writeIfMissing crea path con data; si ya existe, no lo toca.
+func writeIfMissing(path string, data []byte, stdout io.Writer) error {
 	if _, err := os.Stat(path); err == nil {
 		_, _ = fmt.Fprintf(stdout, "%s ya existe; no se modifica\n", path)
-		return 0
+		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		return 1
+		return err
 	}
-	if err := os.WriteFile(path, runeforge.ProjectTemplate(), 0o644); err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		return 1
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
 	}
-	_, _ = fmt.Fprintf(stdout, "creado %s: ajusta sus comandos al proyecto\n", path)
-	return 0
+	_, _ = fmt.Fprintf(stdout, "creado %s\n", path)
+	return nil
+}
+
+func copyGitHubTemplates(dest string, stdout io.Writer) error {
+	src := runeforge.GitHubTemplates()
+	return iofs.WalkDir(src, ".", func(p string, d iofs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := iofs.ReadFile(src, p)
+		if err != nil {
+			return err
+		}
+		return writeIfMissing(filepath.Join(dest, filepath.FromSlash(p)), data, stdout)
+	})
 }
 
 func doctor(args []string, stdout, stderr io.Writer) int {
@@ -142,16 +174,35 @@ func report(checks []spec.Check, w io.Writer) int {
 }
 
 func story(args []string, stdout, stderr io.Writer) int {
-	if len(args) < 2 || args[0] != "mark" {
+	const usageStory = "Uso: rune story mark <id> -pasa=true|false | rune story status <id> | rune story id -issue <archivo> | -branch <rama>\n"
+	if len(args) == 0 {
+		_, _ = fmt.Fprint(stderr, usageStory)
+		return 2
+	}
+	switch args[0] {
+	case "mark":
+		return storyMark(args[1:], stdout, stderr)
+	case "status":
+		return storyStatus(args[1:], stdout, stderr)
+	case "id":
+		return storyID(args[1:], stdout, stderr)
+	default:
+		_, _ = fmt.Fprint(stderr, usageStory)
+		return 2
+	}
+}
+
+func storyMark(args []string, stdout, stderr io.Writer) int {
+	if len(args) < 1 {
 		_, _ = fmt.Fprint(stderr, "Uso: rune story mark <id> -pasa=true|false [-file .rune/stories.json]\n")
 		return 2
 	}
-	id := args[1]
+	id := args[0]
 	fs := flag.NewFlagSet("story mark", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	pasa := fs.Bool("pasa", false, "si el intento pasó")
 	file := fs.String("file", filepath.Join(".rune", "stories.json"), "archivo de historias")
-	if err := fs.Parse(args[2:]); err != nil {
+	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
 
@@ -164,6 +215,69 @@ func story(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	_, _ = fmt.Fprintf(stdout, "%s: pasa=%t intentos=%d\n", s.ID, s.Pasa, s.Intentos)
+	return 0
+}
+
+// storyStatus sale con 0 si la historia pasó, 1 si está pendiente, 3 si
+// llegó al tope de intentos y 2 si hay un error. Los workflows deciden con
+// ese código.
+func storyStatus(args []string, stdout, stderr io.Writer) int {
+	if len(args) < 1 {
+		_, _ = fmt.Fprint(stderr, "Uso: rune story status <id> [-file .rune/stories.json]\n")
+		return 2
+	}
+	id := args[0]
+	fs := flag.NewFlagSet("story status", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	file := fs.String("file", filepath.Join(".rune", "stories.json"), "archivo de historias")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	s, state, err := spec.StoryStatus(*file, id)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	switch state {
+	case spec.StoryPassed:
+		_, _ = fmt.Fprintf(stdout, "%s: pasó en %d intento(s)\n", s.ID, s.Intentos)
+		return 0
+	case spec.StoryExhausted:
+		_, _ = fmt.Fprintf(stdout, "%s: llegó al tope de %d intentos sin pasar\n", s.ID, spec.MaxIntentos)
+		return 3
+	default:
+		_, _ = fmt.Fprintf(stdout, "%s: pendiente, %d de %d intentos usados\n", s.ID, s.Intentos, spec.MaxIntentos)
+		return 1
+	}
+}
+
+func storyID(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("story id", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	issue := fs.String("issue", "", "archivo con el cuerpo de un issue creado con la plantilla de historia")
+	branch := fs.String("branch", "", "nombre de una rama feat/<id>")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	var id string
+	var err error
+	switch {
+	case *issue != "" && *branch == "":
+		var data []byte
+		if data, err = os.ReadFile(*issue); err == nil {
+			id, err = spec.StoryIDFromIssue(string(data))
+		}
+	case *branch != "" && *issue == "":
+		id, err = spec.StoryIDFromBranch(*branch)
+	default:
+		_, _ = fmt.Fprint(stderr, "Uso: rune story id -issue <archivo> | -branch <rama>\n")
+		return 2
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	_, _ = fmt.Fprintln(stdout, id)
 	return 0
 }
 

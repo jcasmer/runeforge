@@ -14,7 +14,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.2 Plantillas y validación | Especificaciones y épicas con esquema | Hecho |
 | 2.3 Roles, skills y `/feature` | Un subagente por rol y la planeación con aprobaciones | Hecho |
 | 2.4 Hooks | `project.yaml`, `rune doctor`, `rune story` y hooks | Hecho |
-| 2.5 Flujo automático en GitHub | Issue → PR → revisión → corrección | En curso: revisión y cobertura hechas |
+| 2.5 Flujo automático en GitHub | Issue → PR → revisión → corrección | Hecho |
 | 2.6 Registro y métricas | Reporte de cada corrida | Pendiente |
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
 
@@ -44,7 +44,7 @@ Dentro de la sesión:
 | --- | --- |
 | `/rune:status` | Muestra la versión cargada y sus componentes |
 | `/rune:feature <requerimiento>` | Contexto, PRD, arquitectura, épicas e historias, con dos aprobaciones tuyas |
-| `/rune:historia <id>` | QA escribe pruebas que fallan, el desarrollador implementa, se verifica y el tech lead revisa |
+| `/rune:historia <id> [hallazgos]` | QA escribe pruebas que fallan, el desarrollador implementa, se verifica y el tech lead revisa. Con hallazgos, reintenta desde la implementación |
 | `/rune:revisar-pr <rama base>` | El tech lead revisa el PR de la rama actual y deja el veredicto en `rune-review.md` |
 
 ## En GitHub
@@ -57,11 +57,24 @@ Cada PR pasa por tres checks:
 | Cobertura contra la base | Que la cobertura no baje respecto a `main` |
 | Revisión del tech lead | Una revisión independiente del PR. El plugin y `rune` se instalan desde `main`, así que un PR no puede cambiar a su propio revisor |
 
+## Del issue al PR
+
+En un proyecto que usa Runeforge, `rune init -github` copia tres workflows y una plantilla de issue a `.github/`:
+
+| Workflow | Se dispara cuando | Qué hace |
+| --- | --- | --- |
+| `rune-desarrollo.yml` | Una persona pone la etiqueta `rune:historia` a un issue de historia | Corre `/rune:historia <id>` y abre el PR |
+| `rune-revision.yml` | Se abre o actualiza un PR | El tech lead revisa; un hallazgo bloqueante deja el check en rojo |
+| `rune-correccion.yml` | Falla el CI o la revisión en una rama `feat/ep-…` | Corre `/rune:historia <id> <hallazgos>` con los logs o la revisión y sube la corrección |
+
+El agente solo hace commits en local. Un paso fijo del workflow sube la rama y abre el PR con el token de la Claude GitHub App, así el CI y la revisión se disparan. Al tercer intento sin pasar, la etiqueta `needs-decision` devuelve la historia a una persona. El merge siempre lo hace una persona.
+
 Para activar la revisión en tu repo (lo hace una persona con permisos de administración):
 
 1. Instala la [Claude GitHub App](https://github.com/apps/claude) en el repo.
 2. Agrega un secreto de Actions: `ANTHROPIC_API_KEY` (clave de la Claude Console, se cobra por uso) o `CLAUDE_CODE_OAUTH_TOKEN` (usa tu suscripción; se genera con `claude setup-token`). Sin ninguno de los dos, la revisión se omite sin fallar.
 3. Protege `main` en Settings → Branches: exige PR, exige que pasen los checks y bloquea el push forzado.
+4. Para el flujo desde issues, crea la etiqueta `rune:historia` y ajusta en `rune-correccion.yml` el nombre de tu workflow de pruebas.
 
 ## Roles
 
@@ -85,10 +98,12 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 
 | Comando | Qué hace |
 | --- | --- |
-| `rune init` | Crea `.rune/project.yaml` desde la plantilla, si no existe |
+| `rune init [-github]` | Crea `.rune/project.yaml` y, con `-github`, los workflows y la plantilla de issue. No sobrescribe nada |
 | `rune doctor` | Comprueba que el proyecto sea un repo git, que `project.yaml` sea válido y que las herramientas estén instaladas |
 | `rune validate` | Valida épicas, historias y `project.yaml` |
 | `rune story mark <id> -pasa=true` | Registra el resultado de un intento; la única forma de cambiar `pasa` e `intentos` |
+| `rune story status <id>` | 0 si pasó, 1 si está pendiente, 3 si llegó al tope |
+| `rune story id -issue <archivo>` | Saca el id de la historia de un issue (o de una rama con `-branch`) |
 | `rune cover -min 80 cover.out` | Falla si la cobertura de un perfil de Go queda bajo el mínimo; con `-base base.out`, si baja respecto a la base |
 | `rune review check rune-review.md` | Lee el veredicto de una revisión: 0 aprobada, 1 con hallazgos, 2 si no hay veredicto válido |
 | `rune hook <nombre>` | Lo llama Claude Code; no se usa a mano |

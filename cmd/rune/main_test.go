@@ -159,3 +159,122 @@ func TestReviewCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestInitGitHub(t *testing.T) {
+	root := t.TempDir()
+	custom := filepath.Join(root, ".github", "workflows", "rune-revision.yml")
+	if err := os.MkdirAll(filepath.Dir(custom), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(custom, []byte("mío"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errOut bytes.Buffer
+	if code := run([]string{"init", "-root", root, "-github"}, strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("init -github falló: %s", errOut.String())
+	}
+	for _, f := range []string{
+		".rune/project.yaml",
+		".github/workflows/rune-desarrollo.yml",
+		".github/workflows/rune-correccion.yml",
+		".github/ISSUE_TEMPLATE/historia.yml",
+	} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f))); err != nil {
+			t.Errorf("falta %s: %v", f, err)
+		}
+	}
+	if data, _ := os.ReadFile(custom); string(data) != "mío" {
+		t.Fatal("init -github no debe sobrescribir un workflow existente")
+	}
+	if !strings.Contains(out.String(), "rune:historia") {
+		t.Fatal("init -github debe recordar lo que falta configurar en GitHub")
+	}
+}
+
+func TestStoryIDAndStatus(t *testing.T) {
+	dir := t.TempDir()
+	issue := filepath.Join(dir, "issue.md")
+	stories := filepath.Join(dir, "stories.json")
+	if err := os.WriteFile(issue, []byte("### Id de la historia\n\nEP-01-H1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stories, []byte(`{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":3}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name     string
+		args     []string
+		wantCode int
+		want     string
+	}{
+		{"id desde issue", []string{"story", "id", "-issue", issue}, 0, "EP-01-H1"},
+		{"id desde rama", []string{"story", "id", "-branch", "feat/ep-02-h3"}, 0, "EP-02-H3"},
+		{"rama que no es de historia", []string{"story", "id", "-branch", "main"}, 1, "no es de una historia"},
+		{"id sin origen", []string{"story", "id"}, 2, "Uso"},
+		{"status en el tope", []string{"story", "status", "EP-01-H1", "-file", stories}, 3, "tope"},
+		{"status inexistente", []string{"story", "status", "EP-09-H1", "-file", stories}, 2, "no existe"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			code := run(tt.args, strings.NewReader(""), &out, &errOut)
+			if code != tt.wantCode || !strings.Contains(out.String()+errOut.String(), tt.want) {
+				t.Fatalf("código %d (se esperaba %d), salida %q", code, tt.wantCode, out.String()+errOut.String())
+			}
+		})
+	}
+}
+
+func TestDoctorCLI(t *testing.T) {
+	root := t.TempDir()
+	var out, errOut bytes.Buffer
+	if code := run([]string{"doctor", "-root", root}, strings.NewReader(""), &out, &errOut); code != 1 || !strings.Contains(out.String(), "FALTA") {
+		t.Fatalf("un proyecto vacío no está listo: código %d, salida %q", code, out.String())
+	}
+
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	project := "test: go test ./...\nherramientas: [go]\npruebas: [\"*_test.go\"]\nramas_protegidas: [main]\n"
+	if err := os.MkdirAll(filepath.Join(root, ".rune"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".rune", "project.yaml"), []byte(project), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := run([]string{"doctor", "-root", root}, strings.NewReader(""), &out, &errOut); code != 0 || !strings.Contains(out.String(), "está listo") {
+		t.Fatalf("con git, project.yaml y go, el proyecto está listo: código %d, salida %q", code, out.String())
+	}
+}
+
+func TestStoryLifecycleCLI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stories.json")
+	content := `{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	steps := []struct {
+		name     string
+		args     []string
+		wantCode int
+		want     string
+	}{
+		{"pendiente al inicio", []string{"story", "status", "EP-01-H1", "-file", path}, 1, "0 de 3"},
+		{"primer intento falla", []string{"story", "mark", "EP-01-H1", "-pasa=false", "-file", path}, 0, "intentos=1"},
+		{"segundo intento pasa", []string{"story", "mark", "EP-01-H1", "-pasa=true", "-file", path}, 0, "pasa=true intentos=2"},
+		{"ya pasó", []string{"story", "status", "EP-01-H1", "-file", path}, 0, "pasó en 2"},
+		{"no se vuelve a marcar", []string{"story", "mark", "EP-01-H1", "-pasa=true", "-file", path}, 1, "ya pasó"},
+		{"mark sin id", []string{"story", "mark"}, 2, "Uso"},
+		{"status sin id", []string{"story", "status"}, 2, "Uso"},
+		{"subcomando desconocido", []string{"story", "borrar"}, 2, "Uso"},
+	}
+	for _, s := range steps {
+		var out, errOut bytes.Buffer
+		code := run(s.args, strings.NewReader(""), &out, &errOut)
+		if code != s.wantCode || !strings.Contains(out.String()+errOut.String(), s.want) {
+			t.Fatalf("%s: código %d (se esperaba %d), salida %q", s.name, code, s.wantCode, out.String()+errOut.String())
+		}
+	}
+}
