@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 )
 
 // LoadSkillCatalog devuelve los nombres de las skills que una épica puede
@@ -51,8 +53,13 @@ func IsWorkflowSkill(skillMD []byte) (bool, error) {
 	return fields["disable-model-invocation"].Scalar == "true", nil
 }
 
-// ValidateDir valida una carpeta .rune: sus épicas en epics/*.md y, si
-// existe, su stories.json. Devuelve todos los problemas encontrados.
+// HookNames es el catálogo de hooks de Runeforge: los nombres que acepta
+// `rune hook` y el campo hooks de una épica.
+var HookNames = []string{"guard-bash", "guard-edit", "format"}
+
+// ValidateDir valida una carpeta .rune: sus épicas, su project.yaml y su
+// stories.json, si existen. Devuelve todos los problemas encontrados.
+
 func ValidateDir(dir, skillsDir string) []error {
 	catalog, err := LoadSkillCatalog(skillsDir)
 	if err != nil {
@@ -84,6 +91,11 @@ func ValidateDir(dir, skillsDir string) []error {
 		}
 		for _, verr := range e.Validate(catalog) {
 			errs = append(errs, fmt.Errorf("%s: %w", name, verr))
+		}
+		for _, h := range e.Hooks {
+			if !slices.Contains(HookNames, h) {
+				errs = append(errs, fmt.Errorf("%s: hook desconocido %q (conocidos: %s)", name, h, strings.Join(HookNames, ", ")))
+			}
 		}
 		if epics[e.ID] {
 			errs = append(errs, fmt.Errorf("%s: la épica %s está repetida", name, e.ID))

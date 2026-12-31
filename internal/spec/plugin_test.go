@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -144,4 +145,42 @@ func mustFrontmatter(t *testing.T, path string) map[string]Field {
 		t.Fatalf("%s: %v", path, err)
 	}
 	return fields
+}
+
+// TestHooksUseCatalog revisa que hooks.json solo llame a hooks del catálogo
+// y que cada hook del catálogo esté conectado.
+func TestHooksUseCatalog(t *testing.T) {
+	data, err := os.ReadFile("../../hooks/hooks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Type    string `json:"type"`
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("hooks.json inválido: %v", err)
+	}
+	used := map[string]bool{}
+	for event, groups := range cfg.Hooks {
+		for _, g := range groups {
+			for _, h := range g.Hooks {
+				name, ok := strings.CutPrefix(h.Command, "rune hook ")
+				if !ok || !slices.Contains(HookNames, name) {
+					t.Errorf("%s: comando %q no es un hook del catálogo", event, h.Command)
+				}
+				used[name] = true
+			}
+		}
+	}
+	for _, n := range HookNames {
+		if !used[n] {
+			t.Errorf("el hook %s está en el catálogo pero no en hooks.json", n)
+		}
+	}
 }

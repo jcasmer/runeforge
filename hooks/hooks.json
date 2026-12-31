@@ -1,0 +1,21 @@
+{
+  "description": "Controles de Runeforge que no dependen del modelo. Necesitan el comando rune en el PATH.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "rune hook guard-bash", "timeout": 10 }]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [{ "type": "command", "command": "rune hook guard-edit", "timeout": 10 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [{ "type": "command", "command": "rune hook format", "timeout": 30 }]
+      }
+    ]
+  }
+}

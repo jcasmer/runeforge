@@ -1,0 +1,87 @@
+package hook
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestRun prueba el recorrido completo con el JSON que envía Claude Code:
+// busca project.yaml subiendo carpetas y responde con el código de salida.
+func TestRun(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, ".rune", "project.yaml"), "test: go test ./...\nformat: gofmt -w {archivo}\nherramientas: [go]\npruebas: [\"*_test.go\"]\nramas_protegidas: [main, develop]\n")
+	sub := filepath.Join(root, "internal", "pago")
+
+	var formatted []string
+	env := Env{
+		CurrentBranch: func(string) string { return "develop" },
+		Run: func(_ string, argv []string) error {
+			formatted = argv
+			return nil
+		},
+	}
+
+	tests := []struct {
+		name     string
+		hook     string
+		payload  map[string]any
+		wantCode int
+		wantErr  string
+	}{
+		{"push a rama protegida del proyecto", "guard-bash", map[string]any{
+			"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": sub,
+			"tool_input": map[string]any{"command": "git push"},
+		}, 2, "develop es una rama protegida"},
+		{"desarrollador edita prueba", "guard-edit", map[string]any{
+			"hook_event_name": "PreToolUse", "tool_name": "Edit", "agent_type": "rune:desarrollador",
+			"tool_input": map[string]any{"file_path": filepath.Join(sub, "pago_test.go"), "old_string": "a", "new_string": "b"},
+		}, 2, "prueba de QA"},
+		{"desarrollador edita código", "guard-edit", map[string]any{
+			"hook_event_name": "PreToolUse", "tool_name": "Write", "agent_type": "rune:desarrollador",
+			"tool_input": map[string]any{"file_path": filepath.Join(sub, "pago.go"), "content": "package pago"},
+		}, 0, ""},
+		{"format tras editar", "format", map[string]any{
+			"hook_event_name": "PostToolUse", "tool_name": "Edit",
+			"tool_input": map[string]any{"file_path": filepath.Join(sub, "pago.go")},
+		}, 0, ""},
+		{"hook desconocido", "deploy", map[string]any{}, 1, "hook desconocido"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data, _ := json.Marshal(tt.payload)
+			var stderr bytes.Buffer
+			code := Run(tt.hook, bytes.NewReader(data), &stderr, env)
+			if code != tt.wantCode {
+				t.Fatalf("código %d, se esperaba %d; stderr: %s", code, tt.wantCode, stderr.String())
+			}
+			if tt.wantErr != "" && !strings.Contains(stderr.String(), tt.wantErr) {
+				t.Fatalf("stderr %q no contiene %q", stderr.String(), tt.wantErr)
+			}
+		})
+	}
+
+	if want := "gofmt -w " + filepath.Join(sub, "pago.go"); strings.Join(formatted, " ") != want {
+		t.Fatalf("format ejecutó %q, se esperaba %q", strings.Join(formatted, " "), want)
+	}
+}
+
+func TestRunInvalidInput(t *testing.T) {
+	var stderr bytes.Buffer
+	if code := Run("guard-bash", strings.NewReader("no es json"), &stderr, Env{}); code != 1 {
+		t.Fatalf("una entrada inválida debe ser un error que no bloquea (1), llegó %d", code)
+	}
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
