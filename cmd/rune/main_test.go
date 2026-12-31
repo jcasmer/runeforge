@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -311,5 +314,51 @@ func TestRunLogCLI(t *testing.T) {
 		if code != s.wantCode || !strings.Contains(out.String()+errOut.String(), s.want) {
 			t.Fatalf("%s: código %d (se esperaba %d), salida %q", s.name, code, s.wantCode, out.String()+errOut.String())
 		}
+	}
+}
+
+func TestUIRejectsNonLocalAddress(t *testing.T) {
+	for _, addr := range []string{"0.0.0.0:7777", ":7777", "192.168.1.10:7777"} {
+		var out, errOut bytes.Buffer
+		if code := run([]string{"ui", "-addr", addr}, strings.NewReader(""), &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "solo escucha en la máquina local") {
+			t.Errorf("%s: código %d, salida %q", addr, code, errOut.String())
+		}
+	}
+}
+
+func TestNewUIServer(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".rune"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".rune", "stories.json"), []byte(`{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := newUIServer("127.0.0.1:0", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+	req.Host = "127.0.0.1"
+	rec := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"EP-01-H1"`) {
+		t.Fatalf("código %d: %s", rec.Code, rec.Body.String())
+	}
+	if _, err := newUIServer("0.0.0.0:7777", root); err == nil {
+		t.Fatal("una dirección pública debe rechazarse")
+	}
+}
+
+func TestRunCmd(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git no está instalado")
+	}
+	out, err := runCmd("git")(t.TempDir(), "--version")
+	if err != nil || !strings.HasPrefix(out, "git version") {
+		t.Fatalf("git --version: %q %v", out, err)
+	}
+	if _, err := runCmd("git")(t.TempDir(), "no-es-un-comando"); err == nil {
+		t.Fatal("un comando que falla devuelve error")
 	}
 }

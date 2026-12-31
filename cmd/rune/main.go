@@ -7,14 +7,19 @@ import (
 	"fmt"
 	"io"
 	iofs "io/fs"
+	"net"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/jcasmer/runeforge"
 	"github.com/jcasmer/runeforge/internal/hook"
 	"github.com/jcasmer/runeforge/internal/runlog"
 	"github.com/jcasmer/runeforge/internal/spec"
+	"github.com/jcasmer/runeforge/internal/studio"
 )
 
 const usage = `Uso: rune <comando> [opciones]
@@ -33,6 +38,7 @@ Comandos:
   report [-json]             resume el registro de .rune/runs: intentos, bloqueos, costo
   log corrida -historia <id> -execution <archivo>
                              registra costo, duración y turnos de una corrida del agente
+  ui [-addr 127.0.0.1:7777]  abre Runeforge Studio, el panel local del flujo
   hook <nombre>              ejecuta un hook de Claude Code (lee el JSON de stdin)
 `
 
@@ -65,6 +71,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runReport(args[1:], stdout, stderr)
 	case "log":
 		return logCmd(args[1:], stdout, stderr)
+	case "ui":
+		return uiCmd(args[1:], stdout, stderr)
 	case "hook":
 		if len(args) != 2 {
 			_, _ = fmt.Fprintf(stderr, "Uso: rune hook <%s>\n", strings.Join(spec.HookNames, "|"))
@@ -437,4 +445,62 @@ func logCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	_, _ = fmt.Fprintf(stdout, "%s: corrida de %d turnos, US$ %.2f\n", e.Historia, e.Turnos, e.CostoUSD)
 	return 0
+}
+
+func uiCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	addr := fs.String("addr", "127.0.0.1:7777", "dirección local donde escucha el panel")
+	root := fs.String("root", ".", "raíz del proyecto")
+	fetch := fs.Duration("fetch", 0, "cada cuánto hacer git fetch para ver las corridas de GitHub (0: nunca)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	srv, err := newUIServer(*addr, *root)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if *fetch > 0 {
+		go func() {
+			for {
+				_, _ = runCmd("git")(*root, "fetch", "--quiet", "--prune", "origin")
+				time.Sleep(*fetch)
+			}
+		}()
+	}
+	_, _ = fmt.Fprintf(stdout, "Runeforge Studio en http://%s  (Ctrl+C para salir)\n", *addr)
+	if err := srv.ListenAndServe(); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// newUIServer arma el servidor del panel. Solo acepta direcciones locales:
+// el panel muestra el estado del repo y no debe quedar expuesto en la red.
+func newUIServer(addr, root string) (*http.Server, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || (host != "127.0.0.1" && host != "localhost" && host != "::1") {
+		return nil, errors.New("rune ui solo escucha en la máquina local: usa 127.0.0.1:<puerto>")
+	}
+	opts := studio.Options{Root: root, Git: runCmd("git")}
+	if _, err := exec.LookPath("gh"); err == nil {
+		opts.GH = runCmd("gh")
+	}
+	return &http.Server{
+		Addr:              addr,
+		Handler:           studio.Server{Build: func() (studio.State, error) { return studio.Build(opts) }, Files: studio.Web()}.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}, nil
+}
+
+// runCmd devuelve un studio.Runner que ejecuta name con los argumentos dados.
+func runCmd(name string) studio.Runner {
+	return func(dir string, args ...string) (string, error) {
+		cmd := exec.Command(name, args...)
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		return string(out), err
+	}
 }
