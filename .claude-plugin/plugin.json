@@ -1,7 +1,7 @@
 {
   "name": "rune",
   "description": "Flujo de desarrollo agéntico: de un requerimiento a un PR revisado, con roles, skills y hooks.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "author": {
     "name": "jcasmer",
     "url": "https://github.com/jcasmer"

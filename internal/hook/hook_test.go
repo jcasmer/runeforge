@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -118,5 +119,62 @@ func TestRunNoPush(t *testing.T) {
 	stderr.Reset()
 	if code := Run("guard-bash", strings.NewReader(payload), &stderr, env); code != 0 {
 		t.Fatalf("sin NoPush, el push a una rama de trabajo pasa, llegó %d: %s", code, stderr.String())
+	}
+}
+
+// TestRunRecordsBlocks revisa que un bloqueo quede en el registro de la
+// historia de la rama actual, sin cambiar la decisión del hook.
+func TestRunRecordsBlocks(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, ".rune", "project.yaml"), "test: go test ./...\nherramientas: [go]\npruebas: [\"*_test.go\"]\nramas_protegidas: [main]\n")
+	env := Env{
+		CurrentBranch: func(string) string { return "feat/ep-02-h1" },
+		Shell:         func(string, string) (string, error) { return "FAIL", errors.New("exit status 1") },
+	}
+	payloads := []struct {
+		hook    string
+		payload map[string]any
+	}{
+		{"guard-bash", map[string]any{"tool_name": "Bash", "cwd": root, "tool_input": map[string]any{"command": "git push origin main"}}},
+		{"guard-edit", map[string]any{"tool_name": "Edit", "agent_type": "rune:desarrollador", "tool_input": map[string]any{"file_path": filepath.Join(root, "pago_test.go")}}},
+		{"gate", map[string]any{"hook_event_name": "SubagentStop", "cwd": root}},
+	}
+	for _, p := range payloads {
+		data, _ := json.Marshal(p.payload)
+		var stderr bytes.Buffer
+		if code := Run(p.hook, bytes.NewReader(data), &stderr, env); code != 2 {
+			t.Fatalf("%s: se esperaba un bloqueo (2), llegó %d: %s", p.hook, code, stderr.String())
+		}
+	}
+
+	logData, err := os.ReadFile(filepath.Join(root, ".rune", "runs", "EP-02-H1.jsonl"))
+	if err != nil {
+		t.Fatalf("los bloqueos deben quedar en el registro de la historia: %v", err)
+	}
+	text := string(logData)
+	for _, want := range []string{`"hook":"guard-bash"`, `"hook":"guard-edit"`, `"tipo":"gate"`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("el registro no contiene %s:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "FAIL") {
+		t.Error("el motivo guardado es la primera línea, sin la salida del comando")
+	}
+}
+
+// TestDefaultEnvCurrentBranch usa git de verdad: la rama se lee también en
+// un repo recién creado, sin commits.
+func TestDefaultEnvCurrentBranch(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git no está instalado")
+	}
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"checkout", "-q", "-b", "feat/ep-03-h2"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if got := DefaultEnv().CurrentBranch(dir); got != "feat/ep-03-h2" {
+		t.Fatalf("rama = %q, se esperaba feat/ep-03-h2", got)
 	}
 }

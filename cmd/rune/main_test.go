@@ -278,3 +278,38 @@ func TestStoryLifecycleCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestRunLogCLI(t *testing.T) {
+	dir := t.TempDir()
+	stories := filepath.Join(dir, "stories.json")
+	if err := os.WriteFile(stories, []byte(`{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	execution := filepath.Join(dir, "execution.json")
+	if err := os.WriteFile(execution, []byte(`[{"type":"result","total_cost_usd":0.8,"duration_ms":120000,"num_turns":25}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	steps := []struct {
+		name     string
+		args     []string
+		wantCode int
+		want     string
+	}{
+		{"reporte vacío", []string{"report", "-dir", dir}, 0, "No hay registros"},
+		{"intento que pasa", []string{"story", "mark", "EP-01-H1", "-pasa=true", "-file", stories}, 0, "intentos=1"},
+		{"corrida", []string{"log", "corrida", "-historia", "EP-01-H1", "-execution", execution, "-dir", dir}, 0, "25 turnos"},
+		{"reporte", []string{"report", "-dir", dir}, 0, "| EP-01-H1 | sí | 1 | 0 | 0 | 1 | US$ 0.80 | 2m0s | 25 |"},
+		{"reporte en JSON", []string{"report", "-dir", dir, "-json"}, 0, `"costo_usd": 0.8`},
+		{"log sin subcomando", []string{"log"}, 2, "Uso"},
+		{"corrida sin historia", []string{"log", "corrida", "-execution", execution}, 2, "Uso"},
+		{"ejecución inexistente", []string{"log", "corrida", "-historia", "EP-01-H1", "-execution", filepath.Join(dir, "no.json"), "-dir", dir}, 1, ""},
+	}
+	for _, s := range steps {
+		var out, errOut bytes.Buffer
+		code := run(s.args, strings.NewReader(""), &out, &errOut)
+		if code != s.wantCode || !strings.Contains(out.String()+errOut.String(), s.want) {
+			t.Fatalf("%s: código %d (se esperaba %d), salida %q", s.name, code, s.wantCode, out.String()+errOut.String())
+		}
+	}
+}
