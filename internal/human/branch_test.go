@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jcasmer/runeforge/internal/runlog"
 )
 
 const stories = `{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":1}]}`
@@ -245,5 +247,65 @@ func TestOnStoryBranchCommitFails(t *testing.T) {
 	}
 	if _, err := DecideOnBranch(root, git, "EP-01-H1", "replanear", "m", "Juan"); err == nil || !strings.Contains(err.Error(), "no se pudo hacer el commit") {
 		t.Fatalf("un commit rechazado se explica: %v", err)
+	}
+}
+
+func TestRestoreDirtyCopy(t *testing.T) {
+	for name, change := range map[string]func(root string){
+		"archivo modificado": func(root string) { write(t, filepath.Join(root, "pago.go"), "package pago // a medias\n") },
+		"archivo nuevo":      func(root string) { write(t, filepath.Join(root, "nuevo.go"), "package pago\n") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, git := repo(t)
+			if _, err := git(root, "checkout", "-q", "feat/ep-01-h1"); err != nil {
+				t.Fatal(err)
+			}
+			change(root)
+			before, _ := git(root, "status", "--porcelain")
+			_, err := Restore(root, git, "EP-01-H1", "pruebas", "volver", "Juan")
+			if err == nil || !strings.Contains(err.Error(), "cambios sin commit") {
+				t.Fatalf("con la copia sucia no se vuelve: %v", err)
+			}
+			if after, _ := git(root, "status", "--porcelain"); after != before {
+				t.Fatalf("la copia no debe cambiar:\nantes %q\ndespués %q", before, after)
+			}
+			if cps, _ := Checkpoints(root, "EP-01-H1"); len(cps) != 2 {
+				t.Fatal("no se registra una vuelta que no pasó")
+			}
+		})
+	}
+}
+
+func TestRestoreNotAncestor(t *testing.T) {
+	root, git := repo(t)
+	if _, err := git(root, "checkout", "-q", "-b", "otra"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "ajeno.go"), "package x\n")
+	for _, args := range [][]string{{"add", "ajeno.go"}, {"commit", "-qm", "ajeno"}} {
+		if out, err := git(root, args...); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	ajeno, _ := git(root, "rev-parse", "HEAD")
+	if _, err := git(root, "checkout", "-q", "feat/ep-01-h1"); err != nil {
+		t.Fatal(err)
+	}
+	e := runlog.Event{Historia: "EP-01-H1", Tipo: runlog.TipoCheckpoint, Nombre: "ajeno", Commit: strings.TrimSpace(ajeno)}
+	if err := runlog.Append(filepath.Join(root, ".rune"), e); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Restore(root, git, "EP-01-H1", "ajeno", "volver", "Juan"); err == nil || !strings.Contains(err.Error(), "no está en la historia") {
+		t.Fatalf("un commit de otra rama no sirve de checkpoint: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "ajeno.go")); !os.IsNotExist(err) {
+		t.Fatal("no se traen archivos de otra rama")
+	}
+}
+
+func TestRestoreInvalidID(t *testing.T) {
+	root, git := repo(t)
+	if _, err := Restore(root, git, "../EP-01-H1", "pruebas", "volver", "Juan"); err == nil || !strings.Contains(err.Error(), "inválido") {
+		t.Fatalf("id inválido: %v", err)
 	}
 }

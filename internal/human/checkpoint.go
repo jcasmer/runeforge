@@ -91,6 +91,9 @@ func CheckpointsOnBranch(root string, git Git, id string) ([]runlog.Event, error
 // el registro y los intentos usados se conservan, así que volver no regala
 // intentos.
 func Restore(root string, git Git, id, nombre, motivo, por string) (string, error) {
+	if !spec.ValidStoryID(id) {
+		return "", fmt.Errorf("id de historia inválido %q", id)
+	}
 	if strings.TrimSpace(motivo) == "" {
 		return "", fmt.Errorf("volver a un checkpoint necesita un motivo")
 	}
@@ -108,6 +111,18 @@ func Restore(root string, git Git, id, nombre, motivo, por string) (string, erro
 		}
 		if target == nil {
 			return fmt.Errorf("la historia %s no tiene el checkpoint %q", id, nombre)
+		}
+		// En la copia de trabajo, volver pisaría cambios sin commit que no
+		// quedarían en ningún lado: se pide guardarlos antes.
+		dirty, err := git(work, "status", "--porcelain", "--", ".", ":(exclude).rune")
+		if err != nil {
+			return fmt.Errorf("no se pudo revisar la copia de trabajo: %w", err)
+		}
+		if strings.TrimSpace(dirty) != "" {
+			return fmt.Errorf("hay cambios sin commit en la copia de trabajo; haz commit o guárdalos (git stash) antes de volver a %s", nombre)
+		}
+		if _, err := git(work, "merge-base", "--is-ancestor", target.Commit, "HEAD"); err != nil {
+			return fmt.Errorf("el commit de %s no está en la historia de la rama %s", nombre, "feat/"+strings.ToLower(id))
 		}
 		if _, err := git(work, "restore", "--source="+target.Commit, "--staged", "--worktree", "--", ".", ":(exclude).rune"); err != nil {
 			return fmt.Errorf("no se pudo volver a %s: %w", nombre, err)
