@@ -76,6 +76,8 @@ type PlanStep struct {
 	Listo      bool          `json:"listo"`
 	Aprobable  bool          `json:"aprobable"`
 	Aprobacion *ApprovalView `json:"aprobacion,omitempty"`
+	Etapa      string        `json:"etapa"`            // rol que hace el paso
+	Skills     []string      `json:"skills,omitempty"` // skills de project.yaml para esa etapa
 }
 
 // ApprovalView es el estado de la aprobación de una etapa.
@@ -257,11 +259,21 @@ func planning(runeDir string, avisos *[]string) []PlanStep {
 	}
 	epics, _ := filepath.Glob(filepath.Join(runeDir, "epics", "*.md"))
 	steps := []PlanStep{
-		{ID: "contexto", Titulo: "Contexto", Archivo: "context.md", Listo: exists("context.md")},
-		{ID: "prd", Titulo: "PRD", Archivo: "prd.md", Listo: exists("prd.md"), Aprobable: true},
-		{ID: "arquitectura", Titulo: "Arquitectura", Archivo: "architecture.md", Listo: exists("architecture.md"), Aprobable: true},
-		{ID: "epicas", Titulo: "Épicas", Archivo: "epics/", Listo: len(epics) > 0},
-		{ID: "historias", Titulo: "Historias", Archivo: "stories.json", Listo: exists("stories.json")},
+		{ID: "contexto", Titulo: "Contexto", Archivo: "context.md", Listo: exists("context.md"), Etapa: "analista"},
+		{ID: "prd", Titulo: "PRD", Archivo: "prd.md", Listo: exists("prd.md"), Aprobable: true, Etapa: "ba"},
+		{ID: "arquitectura", Titulo: "Arquitectura", Archivo: "architecture.md", Listo: exists("architecture.md"), Aprobable: true, Etapa: "arquitecto"},
+		{ID: "epicas", Titulo: "Épicas", Archivo: "epics/", Listo: len(epics) > 0, Etapa: "planificador"},
+		{ID: "historias", Titulo: "Historias", Archivo: "stories.json", Listo: exists("stories.json"), Etapa: "planificador"},
+	}
+	// Las skills que project.yaml asigna a cada etapa de la planeación.
+	if data, err := os.ReadFile(filepath.Join(runeDir, "project.yaml")); err == nil {
+		stages, errs := spec.StageSkills(data)
+		for _, e := range errs {
+			*avisos = append(*avisos, "project.yaml: "+e.Error())
+		}
+		for i := range steps {
+			steps[i].Skills = stages[steps[i].Etapa]
+		}
 	}
 	for i := range steps {
 		if !steps[i].Aprobable {

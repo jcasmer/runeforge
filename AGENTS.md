@@ -16,7 +16,7 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 | `hooks/` | `hooks.json`: conecta los eventos de Claude Code con `rune hook` |
 | `internal/hook/` | Los hooks `guard-bash`, `guard-edit`, `format` y `gate` |
 | `templates/` | Plantillas de contexto, PRD, arquitectura, épica, revisión, historias, `project.yaml` y `github/` (workflows y plantilla de issue que copia `rune init -github`) |
-| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`/`status`/`id`, `cover`, `review check`, `report`, `log corrida`, `approve`, `approval status`, `story decide`, `checkpoint`, `ui` y `hook` |
+| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`/`status`/`id`, `cover`, `review check`, `report`, `log corrida`, `approve`, `approval status`, `story decide`, `checkpoint`, `skills`, `ui` y `hook` |
 | `internal/spec/` | Lectura y validación de épicas, historias y `project.yaml`; `doctor` y `story mark` |
 | `internal/human/` | Acciones de una persona: aprobar una etapa, decidir sobre una historia y volver a un checkpoint, aplicadas en la rama `feat/<id>` de la historia (`OnStoryBranch`); también guarda y lee checkpoints. Las usan la CLI y Studio |
 | `internal/runlog/` | Registro de cada corrida (`.rune/runs/<historia>.jsonl`) y `rune report` |
@@ -46,11 +46,12 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - El PR solo contiene lo que pide su issue; lo demás va en otro issue.
 - El encabezado de una épica usa YAML plano: `clave: valor`, `clave: [a, b]` o una lista con `- elemento`. Lo demás se rechaza.
 - `stories.json` no acepta campos fuera del esquema. `pasa` e `intentos` solo cambian con `rune story mark`, nunca editando el archivo.
-- El registro de `.rune/runs/` lo escribe `rune` (story mark, hooks, workflows), un archivo por historia y con esquema estricto. Ningún agente lo edita: `guard-edit` y `guard-bash` lo bloquean, también las redirecciones de `rune` hacia él y `rune log`, que solo usan los workflows.
+- El registro de `.rune/runs/` lo escribe `rune` (story mark, checkpoint, skills, hooks, workflows), un archivo por historia y con esquema estricto. Ningún agente lo edita: `guard-edit` y `guard-bash` lo bloquean, también las redirecciones de `rune` hacia él y `rune log`, que solo usan los workflows.
 - Cada proyecto declara sus comandos y herramientas en `.rune/project.yaml`; ningún rol tiene comandos de un lenguaje escritos a mano.
 - Rol y skill no son lo mismo: el rol (subagente) dice quién trabaja; la skill, con qué conocimiento. Una épica solo asigna skills de conocimiento.
+- `project.yaml` asigna skills a cada etapa con `skills_<etapa>` (opcionales), y un proyecto puede tener skills propias en `.rune/skills/`. `rune validate` revisa que existan. Los flujos le pasan a cada subagente lo que imprime `rune skills <etapa>`, nunca una lista armada por el modelo, y el comando lo deja en el registro. Las skills del tech lead salen de la rama base (`-base`); en GitHub las resuelve un paso fijo del workflow y el agente no puede correr `rune skills`, y `guard-edit` no deja que el desarrollador modifique `project.yaml` ni `.rune/skills/`: el autor de un cambio no elige con qué skills lo revisan.
 - Las skills de flujo llevan `disable-model-invocation: true`: solo corren cuando una persona las llama.
-- Los hooks bloquean, sin preguntarle al modelo: push a una rama protegida, push forzado, `gh pr merge`, editar `stories.json`, escribir un secreto, que el desarrollador edite las pruebas de QA y que termine con pruebas, lint o cobertura en rojo. El campo `hooks` de una épica solo acepta nombres del catálogo.
+- Los hooks bloquean, sin preguntarle al modelo: push a una rama protegida, push forzado, `gh pr merge`, editar `stories.json`, escribir un secreto, que el desarrollador edite las pruebas de QA, `project.yaml` o las skills del proyecto y que termine con pruebas, lint o cobertura en rojo. El campo `hooks` de una épica solo acepta nombres del catálogo.
 - Cada rol declara sus herramientas en `tools`; una prueba revisa que los roles de solo lectura no tengan `Edit` y que el tech lead no pueda editar.
 - La revisión de un PR la hace el tech lead con el plugin instalado desde `main`; su veredicto lo lee `rune review check`, no un modelo.
 - En los workflows de `templates/github/`, el agente no hace push: con `RUNE_NO_PUSH=1`, `guard-bash` bloquea cualquier `git push`, y el checkout no guarda credenciales. Un paso fijo sube la rama y abre el PR. Los permisos por defecto son `contents: read` y ningún token ni secreto va en un `env` compartido; una prueba lo revisa.

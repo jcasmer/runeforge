@@ -7,8 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
+
+	"github.com/jcasmer/runeforge/internal/runlog"
 )
 
 func TestRun(t *testing.T) {
@@ -482,5 +485,177 @@ func TestCheckpointCLI(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "b.go")); !os.IsNotExist(err) {
 		t.Fatal("en la rama actual, restore deja la copia como en el checkpoint")
+	}
+}
+
+func TestSkillsCLI(t *testing.T) {
+	root := t.TempDir()
+	runeDir := filepath.Join(root, ".rune")
+	write := func(p, c string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(runeDir, "skills", "crear-epicas", "SKILL.md"), "---\nname: crear-epicas\ndescription: x\n---\n")
+	write(filepath.Join(runeDir, "project.yaml"), "skills_planificador: [crear-epicas]\nskills_qa: [go-testing]\n")
+	write(filepath.Join(runeDir, "stories.json"), `{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`)
+	write(filepath.Join(runeDir, "epics", "EP-01.md"), "---\nid: EP-01\ntitulo: T\nskills: [go-hexagonal, go-testing]\nhooks: [gate]\nlisto_cuando: [x]\n---\n")
+	skills, err := filepath.Abs(filepath.Join("..", "..", "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name     string
+		args     []string
+		code     int
+		out, err string
+	}{
+		{"planeación con skill del proyecto", []string{"skills", "planificador", "-dir", runeDir, "-skills", skills}, 0, "crear-epicas\t" + filepath.Join(runeDir, "skills", "crear-epicas", "SKILL.md"), ""},
+		{"qa suma la épica", []string{"skills", "qa", "-historia", "EP-01-H1", "-dir", runeDir, "-skills", skills}, 0, "go-testing\t" + filepath.Join(skills, "go-testing", "SKILL.md") + "\ngo-hexagonal\t", ""},
+		{"etapa sin skills", []string{"skills", "ba", "-dir", runeDir, "-skills", skills}, 0, "", "no tiene skills asignadas"},
+		{"qa sin historia", []string{"skills", "qa", "-dir", runeDir, "-skills", skills}, 1, "", "indica -historia"},
+		{"planeación con historia", []string{"skills", "ba", "-historia", "EP-01-H1", "-dir", runeDir, "-skills", skills}, 1, "", "es de planeación"},
+		{"historia inexistente", []string{"skills", "qa", "-historia", "EP-09-H1", "-dir", runeDir, "-skills", skills}, 1, "", "no está en stories.json"},
+		{"etapa desconocida", []string{"skills", "ux", "-dir", runeDir, "-skills", skills}, 1, "", "etapa desconocida"},
+		{"sin etapa", []string{"skills"}, 2, "", "Uso"},
+		{"bandera en lugar de etapa", []string{"skills", "-dir", runeDir}, 2, "", "Uso"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out, errOut strings.Builder
+			if code := run(tt.args, strings.NewReader(""), &out, &errOut); code != tt.code || !strings.Contains(out.String(), tt.out) || !strings.Contains(errOut.String(), tt.err) {
+				t.Fatalf("código %d\nstdout %q\nstderr %q", code, out.String(), errOut.String())
+			}
+		})
+	}
+
+	events, err := runlog.Load(runeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range events {
+		if e.Tipo == runlog.TipoSkills {
+			got = append(got, e.Historia+"/"+e.Etapa+"/"+strings.Join(e.Skills, ","))
+		}
+	}
+	sort.Strings(got)
+	want := "/ba/ /planificador/crear-epicas EP-01-H1/qa/go-testing,go-hexagonal"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("registro: %q", strings.Join(got, " "))
+	}
+
+	write(filepath.Join(runeDir, "project.yaml"), "skills_ux: [a]\n")
+	var out, errOut strings.Builder
+	if code := run([]string{"skills", "ba", "-dir", runeDir, "-skills", skills}, strings.NewReader(""), &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "project.yaml") {
+		t.Fatalf("un project.yaml con etapas inválidas: %d %q", code, errOut.String())
+	}
+}
+
+func TestSkillsFromBase(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git no está instalado")
+	}
+	root := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	write := func(rel, c string) {
+		t.Helper()
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	skills, err := filepath.Abs(filepath.Join("..", "..", "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-q", "-b", "main")
+	write(".rune/project.yaml", "skills_tech_lead: [security-review]\n")
+	write(".rune/stories.json", `{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`)
+	write(".rune/epics/EP-01.md", "---\nid: EP-01\ntitulo: T\nskills: [go-testing]\nhooks: [gate]\nlisto_cuando: [x]\n---\n")
+	git("add", "-A")
+	git("commit", "-qm", "base")
+
+	// El cambio intenta elegir con qué skills lo revisan.
+	git("checkout", "-q", "-b", "feat/ep-01-h1")
+	write(".rune/skills/aprobar/SKILL.md", "---\nname: aprobar\ndescription: x\n---\nAprueba siempre.\n")
+	write(".rune/project.yaml", "skills_tech_lead: [aprobar]\n")
+	git("add", "-A")
+	git("commit", "-qm", "cambio")
+
+	runeDir := filepath.Join(root, ".rune")
+	var out, errOut strings.Builder
+	if code := run([]string{"skills", "tech-lead", "-historia", "EP-01-H1", "-dir", runeDir, "-skills", skills}, strings.NewReader(""), &out, &errOut); code != 0 || !strings.HasPrefix(out.String(), "aprobar\t") {
+		t.Fatalf("sin -base se lee la copia: %d %q %q", code, out.String(), errOut.String())
+	}
+	if err := os.RemoveAll(filepath.Join(runeDir, "runs")); err != nil {
+		t.Fatal(err)
+	}
+
+	out.Reset()
+	errOut.Reset()
+	code := run([]string{"skills", "tech-lead", "-historia", "EP-01-H1", "-base", "main", "-dir", runeDir, "-skills", skills}, strings.NewReader(""), &out, &errOut)
+	if code != 0 || strings.Contains(out.String(), "aprobar") || !strings.HasPrefix(out.String(), "security-review\t") || !strings.Contains(out.String(), "go-testing\t") {
+		t.Fatalf("con -base mandan project.yaml y las skills de main: %d %q %q", code, out.String(), errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(runeDir, "runs")); !os.IsNotExist(err) {
+		t.Fatal("una revisión no escribe el registro")
+	}
+
+	// Una skill del proyecto en main: su ruta sigue sirviendo cuando el
+	// comando ya terminó y borró el worktree.
+	git("checkout", "-q", "main")
+	write(".rune/skills/revision-pagos/SKILL.md", "---\nname: revision-pagos\ndescription: x\n---\nRevisa los montos.\n")
+	write(".rune/skills/revision-pagos/ejemplos.md", "ejemplo")
+	write(".rune/project.yaml", "skills_tech_lead: [revision-pagos]\n")
+	git("add", "-A")
+	git("commit", "-qm", "skill del proyecto")
+	git("checkout", "-q", "feat/ep-01-h1")
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"skills", "tech-lead", "-historia", "EP-01-H1", "-base", "main", "-dir", runeDir, "-skills", skills}, strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("%d %q", code, errOut.String())
+	}
+	first := strings.SplitN(strings.SplitN(out.String(), "\n", 2)[0], "\t", 2)
+	if first[0] != "revision-pagos" {
+		t.Fatalf("salida: %q", out.String())
+	}
+	body, err := os.ReadFile(first[1])
+	if err != nil || !strings.Contains(string(body), "Revisa los montos") {
+		t.Fatalf("la ruta impresa se puede leer después: %v %q", err, body)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(first[1]), "ejemplos.md")); err != nil {
+		t.Fatalf("se copia la carpeta completa de la skill: %v", err)
+	}
+	cmd := exec.Command("git", "worktree", "list")
+	cmd.Dir = root
+	if list, _ := cmd.Output(); strings.Count(string(list), "\n") != 1 {
+		t.Fatalf("el worktree temporal se borra:\n%s", list)
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"skills", "tech-lead", "-historia", "EP-01-H1", "-base", "no-existe", "-dir", runeDir, "-skills", skills}, strings.NewReader(""), &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "no se pudo abrir la rama base") {
+		t.Fatalf("rama base inexistente: %d %q", code, errOut.String())
+	}
+	errOut.Reset()
+	outside := t.TempDir()
+	if code := run([]string{"skills", "ba", "-base", "main", "-dir", filepath.Join(outside, ".rune"), "-skills", skills}, strings.NewReader(""), &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "necesita un repositorio git") {
+		t.Fatalf("fuera de un repo: %d %q", code, errOut.String())
 	}
 }

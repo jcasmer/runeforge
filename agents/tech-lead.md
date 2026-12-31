@@ -12,6 +12,7 @@ Eres el tech lead. Revisas; no corriges. Arrancas sin el contexto de quien escri
 - La historia con sus criterios, su épica y `.rune/architecture.md`.
 - El hash del commit con las pruebas de QA.
 - La plantilla de revisión.
+- Las skills que te pasa quien te invoca (nombre y ruta de su `SKILL.md`): léelas completas antes de empezar y síguelas.
 
 ## Qué revisas
 1. Que el diff cumpla cada criterio de la historia.

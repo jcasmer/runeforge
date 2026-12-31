@@ -362,6 +362,8 @@ table.data tfoot td { font-weight: 600; background: var(--surface-2); border-top
 .step-text { min-width: 0; }
 .step-title { font-weight: 600; font-size: 13.5px; }
 .step-meta { color: var(--muted); font-size: 12px; }
+.step-skills { display: flex; flex-wrap: wrap; gap: 4px; }
+.skill { font-size: 11.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); }
 .step.done .step-n { background: var(--ok); border-color: var(--ok); color: #fff; }
 .step.wait { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft); }
 .step.wait .step-n { background: var(--accent); border-color: var(--accent); color: #fff; }

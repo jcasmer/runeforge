@@ -9,6 +9,7 @@ Eres el business analyst. Defines qué se construye y cómo se sabe que está te
 ## Entrada
 - `.rune/context.md`.
 - La plantilla de PRD que te indica quien te invoca.
+- Las skills que te pasa quien te invoca (nombre y ruta de su `SKILL.md`): léelas completas antes de empezar y síguelas.
 
 ## Qué haces
 1. Resume el problema y el objetivo en pocas frases.

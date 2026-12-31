@@ -15,32 +15,11 @@ import (
 // (las que tienen disable-model-invocation: true, como status o feature).
 // Una épica asigna conocimiento, no comandos.
 func LoadSkillCatalog(dir string) (map[string]bool, error) {
-	entries, err := os.ReadDir(dir)
+	cat, err := LoadCatalog(dir, "")
 	if err != nil {
-		return nil, fmt.Errorf("no se pudo leer el catálogo de skills %s: %w", dir, err)
+		return nil, err
 	}
-	catalog := map[string]bool{}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		path := filepath.Join(dir, e.Name(), "SKILL.md")
-		data, err := os.ReadFile(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		workflow, err := IsWorkflowSkill(data)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		if !workflow {
-			catalog[e.Name()] = true
-		}
-	}
-	return catalog, nil
+	return cat.Names(), nil
 }
 
 // IsWorkflowSkill dice si una skill es un comando de flujo: solo se ejecuta
@@ -61,10 +40,12 @@ var HookNames = []string{"guard-bash", "guard-edit", "format", "gate"}
 // stories.json, si existen. Devuelve todos los problemas encontrados.
 
 func ValidateDir(dir, skillsDir string) []error {
-	catalog, err := LoadSkillCatalog(skillsDir)
+	// El catálogo suma las skills propias del proyecto, en .rune/skills.
+	full, err := LoadCatalog(skillsDir, filepath.Join(dir, "skills"))
 	if err != nil {
 		return []error{err}
 	}
+	catalog := full.Names()
 
 	paths, err := filepath.Glob(filepath.Join(dir, "epics", "*.md"))
 	if err != nil {
@@ -107,7 +88,8 @@ func ValidateDir(dir, skillsDir string) []error {
 	}
 
 	if pdata, err := os.ReadFile(filepath.Join(dir, "project.yaml")); err == nil {
-		_, perrs := ParseProject(pdata)
+		p, perrs := ParseProject(pdata)
+		perrs = append(perrs, ValidateStageSkills(p.Skills, full)...)
 		for _, perr := range perrs {
 			errs = append(errs, fmt.Errorf("project.yaml: %w", perr))
 		}

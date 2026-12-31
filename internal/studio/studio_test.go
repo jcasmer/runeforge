@@ -561,6 +561,32 @@ func TestPlanningInState(t *testing.T) {
 	}
 }
 
+func TestPlanningSkills(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, ".rune", "stories.json"), storiesMain)
+	mustWrite(t, filepath.Join(root, ".rune", "project.yaml"), "skills_planificador: [crear-epicas]\nskills_analista: [recolectar]\n")
+	st, err := Build(Options{Root: root, Git: fakeGit("main", nil, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range st.Planeacion {
+		got[p.ID] = p.Etapa + ":" + strings.Join(p.Skills, ",")
+	}
+	want := map[string]string{"contexto": "analista:recolectar", "prd": "ba:", "epicas": "planificador:crear-epicas", "historias": "planificador:crear-epicas"}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: %q, se esperaba %q", k, got[k], v)
+		}
+	}
+
+	mustWrite(t, filepath.Join(root, ".rune", "project.yaml"), "skills_ux: [a]\n")
+	st, err = Build(Options{Root: root, Git: fakeGit("main", nil, nil)})
+	if err != nil || !strings.Contains(strings.Join(st.Avisos, " "), "etapa desconocida") {
+		t.Fatalf("un project.yaml inválido queda como aviso: %v %v", st.Avisos, err)
+	}
+}
+
 // gitRepo crea un repo real con una rama de historia.
 func gitRepo(t *testing.T) (string, Runner) {
 	t.Helper()

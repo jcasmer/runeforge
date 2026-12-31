@@ -19,6 +19,16 @@
     reactivar: { label: "Reactivar", help: "Vuelve al flujo con los intentos que le quedan.", primary: true },
   };
 
+  const ROLES = {
+    analista: "Analista",
+    ba: "BA",
+    arquitecto: "Arquitecto",
+    planificador: "Planificador",
+    qa: "QA",
+    desarrollador: "Desarrollador",
+    "tech-lead": "Tech lead",
+  };
+
   const HOOKS = {
     "guard-bash": "Comando bloqueado",
     "guard-edit": "Edición bloqueada",
@@ -290,6 +300,11 @@
             return { icon: "flag", tone: "cp", title: `Checkpoint ${e.nombre}`, reason: e.commit.slice(0, 12), checkpoint: e.nombre };
           case "restauracion":
             return { icon: "undo", tone: "", title: `${e.por} volvió a ${e.nombre}`, reason: e.motivo };
+          case "skills":
+            return {
+              icon: "doc", tone: "", title: `${ROLES[e.etapa] || e.etapa}: ${(e.skills || []).length ? "skills asignadas" : "sin skills asignadas"}`,
+              reason: (e.skills || []).join(", "),
+            };
           case "corrida":
             return {
               icon: "bolt", tone: "run", title: "Corrida del agente",
@@ -307,7 +322,7 @@
       return {
         state, error, live, view, query, epic, selectedId, selected, now, dark,
         columns, totals, maxCost, toggleTheme, epicTitle, blocks, stageOf,
-        toast, busy, review, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS,
+        toast, busy, review, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS, ROLES,
         restoring, startRestore, restore, nextCommand, copy, copied, eventView, meter,
         svg, money, duration, when, ago, STAGES,
       };
@@ -371,6 +386,9 @@
                 <template v-else-if="p.aprobacion.estado === 'aprobada'">Aprobado por {{ p.aprobacion.por }}</template>
                 <template v-else-if="p.aprobacion.estado === 'vencida'">Cambió después de aprobarlo</template>
                 <template v-else>Espera tu aprobación</template>
+              </div>
+              <div class="step-skills" v-if="p.skills && p.skills.length" :aria-label="'Skills de ' + (ROLES[p.etapa] || p.etapa)">
+                <span class="skill" v-for="sk in p.skills" :key="sk">{{ sk }}</span>
               </div>
             </div>
             <button v-if="p.aprobable && p.listo" class="btn" :class="{ primary: p.aprobacion.estado !== 'aprobada' }" @click="openReview(p)">

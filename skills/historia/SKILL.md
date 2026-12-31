@@ -23,12 +23,15 @@ Plantilla de revisión: `${CLAUDE_PLUGIN_ROOT}/templates/review.md`
    - Empieza el ciclo en el paso 3, con los hallazgos como entrada del desarrollador.
 
 ## Ciclo
-1. **Pruebas.** Subagente `qa`: escribe las pruebas de los criterios y confirma que fallan. Pásale las skills de la épica.
+1. **Pruebas.** Subagente `qa`: escribe las pruebas de los criterios y confirma que fallan. Pásale las skills de su etapa (ver "Skills por etapa").
 2. **Commit de las pruebas.** Haz un commit solo con lo que escribió QA: `test: pruebas de <id>`. Anota su hash: es la base para comprobar que nadie modifica esas pruebas después. Marca el punto con `rune checkpoint <id> pruebas`. Solo se hace en el primer intento; en los reintentos se usa el mismo commit.
-3. **Implementación.** Subagente `desarrollador`: implementa hasta que las pruebas pasen, sin modificarlas. Pásale las skills de la épica.
+3. **Implementación.** Subagente `desarrollador`: implementa hasta que las pruebas pasen, sin modificarlas. Pásale las skills de su etapa.
 4. **Pruebas intactas.** Ejecuta `git diff --name-only <hash de QA> -- <archivos de QA>` (incluidos los cambios sin commit). Los archivos de QA son los que coinciden con los patrones `pruebas` de `project.yaml`. Si alguno cambió, la historia falla en este intento: el desarrollador no puede modificar las pruebas.
 5. **Verificación.** Ejecuta tú los comandos `test`, `lint` y `coverage` de `.rune/project.yaml` (los dos últimos, si existen). No delegues este paso: el resultado tiene que salir del código de salida del comando, no de un agente.
-6. **Revisión.** Subagente `tech-lead`: revisa el diff contra la rama base. Pásale el hash del commit de QA. Guarda su veredicto en `.rune/reviews/<id>.md`.
+6. **Revisión.** Subagente `tech-lead`: revisa el diff contra la rama base. Pásale el hash del commit de QA y las skills de su etapa. Guarda su veredicto en `.rune/reviews/<id>.md`.
+
+## Skills por etapa
+Antes de delegar en `qa`, `desarrollador` o `tech-lead`, ejecuta `rune skills <etapa> -historia <id> -skills "${CLAUDE_PLUGIN_ROOT}/skills"`. Para el `tech-lead` agrega `-base <rama base>` (normalmente `main`): así sus skills salen de la rama base y no de lo que cambió en esta historia. Imprime una skill por línea, con su nombre y la ruta de su `SKILL.md`: las que `project.yaml` asigna a esa etapa y las de la épica. Pásale al subagente cada nombre con su ruta y pídele que las lea completas antes de empezar. No agregues ni quites skills por tu cuenta: el comando deja en el registro cuáles recibió la etapa. Si sale con un código distinto de 0, detente y muestra el error.
 
 ## Resultado
 - Si las pruebas pasan y el tech lead aprueba: ejecuta `rune story mark <id> -pasa=true`, haz commit en la rama y marca el punto con `rune checkpoint <id> intento-<n>`.

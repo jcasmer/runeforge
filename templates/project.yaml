@@ -25,3 +25,10 @@ pruebas: ["*_test.go", "testdata/"]
 
 # Ramas donde nadie hace push directo: solo entran por PR.
 ramas_protegidas: [main]
+
+# Skills por etapa (opcionales). Cada etapa las lee antes de empezar; QA,
+# desarrollador y tech lead suman las de la épica. Puedes usar skills
+# propias en .rune/skills/<nombre>/SKILL.md.
+# skills_analista: [recolectar-docs]
+# skills_planificador: [crear-epicas]
+# skills_tech_lead: [security-review]
