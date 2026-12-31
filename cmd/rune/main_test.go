@@ -16,7 +16,7 @@ func TestRun(t *testing.T) {
 		{"sin argumentos", nil, 2, "Uso:"},
 		{"comando desconocido", []string{"volar"}, 2, "comando desconocido"},
 		{"versión", []string{"version"}, 0, "."},
-		{"ejemplo válido", []string{"validate", "-dir", "../../examples/minimal/.runeforge", "-skills", "../../skills"}, 0, "es válido"},
+		{"ejemplo válido", []string{"validate", "-dir", "../../examples/minimal/.rune", "-skills", "../../skills"}, 0, "es válido"},
 		{"carpeta inexistente", []string{"validate", "-dir", "no-existe", "-skills", "../../skills"}, 1, "no hay épicas"},
 	}
 	for _, tt := range tests {

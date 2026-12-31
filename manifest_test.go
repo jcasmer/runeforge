@@ -19,7 +19,7 @@ func TestManifest(t *testing.T) {
 		ok   bool
 		msg  string
 	}{
-		{"nombre del plugin", m.Name == "runeforge", "name debe ser \"runeforge\", es " + m.Name},
+		{"nombre del plugin", m.Name == "rune", "name debe ser \"rune\", es " + m.Name},
 		{"versión con forma MAYOR.MENOR.PARCHE", semver.MatchString(m.Version), "version inválida: " + m.Version},
 		{"Version() devuelve la del manifiesto", Version() == m.Version, "Version() = " + Version()},
 	}
