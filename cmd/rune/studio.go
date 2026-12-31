@@ -107,7 +107,7 @@ func runStudio(ctx context.Context, o studioOptions, stdout, stderr io.Writer) i
 	if addr == "" {
 		addr = "127.0.0.1:0"
 	}
-	srv, _, err := newUIServer(addr, o.root, o.config)
+	srv, hub, err := newUIServer(addr, o.root, o.config)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
@@ -125,7 +125,7 @@ func runStudio(ctx context.Context, o studioOptions, stdout, stderr io.Writer) i
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if o.fetch > 0 {
-		go fetchLoop(ctx, o.root, o.fetch)
+		go fetchLoop(ctx, hub.Root, o.fetch)
 	}
 
 	if o.noWindow {
@@ -201,12 +201,20 @@ func shutdown(srv *http.Server) {
 	}
 }
 
-// fetchLoop trae las ramas de origin cada every, hasta que ctx termine.
-func fetchLoop(ctx context.Context, root string, every time.Duration) {
+// fetchLoop trae las ramas de origin cada every, hasta que ctx termine. En
+// cada vuelta usa el proyecto abierto en ese momento, que cambia desde la
+// pantalla de inicio; sin proyecto abierto no hace nada.
+func fetchLoop(ctx context.Context, root func() string, every time.Duration) {
+	fetchLoopWith(ctx, root, every, runCmd("git"))
+}
+
+func fetchLoopWith(ctx context.Context, root func() string, every time.Duration, git studio.Runner) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
-		_, _ = runCmd("git")(root, "fetch", "--quiet", "--prune", "origin")
+		if dir := root(); dir != "" {
+			_, _ = git(dir, "fetch", "--quiet", "--prune", "origin")
+		}
 		select {
 		case <-ctx.Done():
 			return

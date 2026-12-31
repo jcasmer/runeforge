@@ -2,7 +2,12 @@ name: Release
 
 # Publica los binarios de rune cuando una persona sube una etiqueta v*
 # (git tag vX.Y.Z && git push origin vX.Y.Z). La etiqueta tiene que
-# coincidir con la versión de .claude-plugin/plugin.json.
+# coincidir con la versión de .claude-plugin/plugin.json y apuntar a un
+# commit que ya esté en main.
+#
+# Dos jobs: "compilar" corre las pruebas y arma los binarios sin permiso de
+# escritura; "publicar" solo sube lo que compiló el primero y es el único
+# que puede escribir. Las acciones van fijadas por commit, no por etiqueta.
 
 on:
   push:
@@ -12,18 +17,17 @@ permissions:
   contents: read
 
 jobs:
-  publicar:
-    name: Compilar y publicar
+  compilar:
+    name: Compilar
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
@@ -34,6 +38,13 @@ jobs:
           version="$(go run ./cmd/rune version)"
           if [ "v$version" != "$TAG" ]; then
             echo "::error::La etiqueta $TAG no coincide con la versión $version de plugin.json."
+            exit 1
+          fi
+
+      - name: La etiqueta apunta a un commit de main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::La etiqueta apunta a $GITHUB_SHA, que no está en main. Se publica solo lo que ya pasó por un PR."
             exit 1
           fi
 
@@ -62,9 +73,39 @@ jobs:
           (cd dist && sha256sum * > checksums.txt)
           ls -la dist
 
-      # El token solo vive en este paso.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: binarios
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  publicar:
+    name: Publicar
+    needs: compilar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: binarios
+          path: dist
+
+      - name: Revisar los checksums
+        run: cd dist && sha256sum -c checksums.txt
+
+      # El token solo vive en este paso. Si GitHub falla a mitad de camino y
+      # el release alcanzó a crearse, volver a correr el job sube lo que falta.
       - name: Publicar el release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Runeforge $TAG" --generate-notes --verify-tag
+        run: |
+          set -eu
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Runeforge $TAG" --generate-notes --verify-tag
+          fi

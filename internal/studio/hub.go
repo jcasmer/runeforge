@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jcasmer/runeforge/internal/spec"
 )
 
 // MaxRecent es cuántos proyectos recientes recuerda la pantalla de inicio.
@@ -145,7 +147,7 @@ func (h *Hub) remember(root string) error {
 	if err := os.MkdirAll(filepath.Dir(h.RecentFile), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(h.RecentFile, append(data, '\n'), 0o644)
+	return spec.WriteFileAtomic(h.RecentFile, append(data, '\n'), 0o644)
 }
 
 func (h *Hub) forget(root string) error {
@@ -165,7 +167,7 @@ func (h *Hub) forget(root string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(h.RecentFile, append(data, '\n'), 0o644)
+	return spec.WriteFileAtomic(h.RecentFile, append(data, '\n'), 0o644)
 }
 
 // Handler devuelve el http.Handler de Studio con pantalla de inicio.

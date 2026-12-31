@@ -359,3 +359,35 @@ func TestStudioShortcutFlag(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFetchLoopFollowsOpenProject(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var mu sync.Mutex
+	var dirs []string
+	roots := []string{"", "/a", "/b"}
+	i := 0
+	root := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		r := roots[min(i, len(roots)-1)]
+		i++
+		return r
+	}
+	git := func(dir string, args ...string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		dirs = append(dirs, dir)
+		if len(dirs) >= 2 {
+			cancel()
+		}
+		return "", nil
+	}
+	done := make(chan struct{})
+	go func() { fetchLoopWith(ctx, root, time.Millisecond, git); close(done) }()
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(dirs[:2], ",") != "/a,/b" {
+		t.Fatalf("sin proyecto no hace fetch, y después sigue al proyecto abierto: %v", dirs)
+	}
+}

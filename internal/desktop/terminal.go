@@ -24,10 +24,11 @@ func Terminal(goos, dir string, argv []string, lookPath func(string) (string, er
 	}
 	switch goos {
 	case "windows":
-		// cmd interpreta estos caracteres aunque vayan entre comillas.
+		// cmd interpreta estos caracteres aunque vayan entre comillas, y
+		// Windows Terminal usa ; para separar comandos.
 		for _, a := range append([]string{dir}, argv...) {
-			if strings.ContainsAny(a, "&|<>^%!") {
-				return "", nil, fmt.Errorf("%q tiene caracteres que cmd interpreta (&, |, <, >, ^, %%, !): ábrelo a mano en una terminal", a)
+			if strings.ContainsAny(a, "&|<>^%!;") {
+				return "", nil, fmt.Errorf("%q tiene caracteres que cmd o Windows Terminal interpretan (&, |, <, >, ^, %%, !, ;): ábrelo a mano en una terminal", a)
 			}
 		}
 		if _, err := lookPath("wt.exe"); err == nil {

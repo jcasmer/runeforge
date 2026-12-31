@@ -103,7 +103,7 @@ func recordSource(runeDir, src string, add bool) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(runeDir, RecordFile), append(data, '\n'), 0o644)
+	return spec.WriteFileAtomic(filepath.Join(runeDir, RecordFile), append(data, '\n'), 0o644)
 }
 
 func checkSource(root, src string) error {

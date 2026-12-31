@@ -27,7 +27,8 @@ func TestTerminalWindows(t *testing.T) {
 	if err != nil || name != "cmd" || !strings.Contains(strings.Join(args, " "), `/D E:\Proyectos\app cmd /k claude`) {
 		t.Fatalf("sin Windows Terminal, cmd: %s %v %v", name, args, err)
 	}
-	for _, dir := range []string{`E:\A&B`, `E:\100%`, `E:\a"b`} {
+	// ; separa comandos en Windows Terminal.
+	for _, dir := range []string{`E:\A&B`, `E:\100%`, `E:\a"b`, `E:\a;b`} {
 		if _, _, err := Terminal("windows", dir, argv, has()); err == nil {
 			t.Errorf("%s debía rechazarse", dir)
 		}

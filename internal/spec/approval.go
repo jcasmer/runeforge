@@ -160,7 +160,7 @@ func approveHash(runeDir, etapa, file, hash, por, nota string, now time.Time) (A
 		return Approval{}, err
 	}
 	out = append(out, '\n')
-	if err := os.WriteFile(filepath.Join(runeDir, ApprovalsFile), out, 0o644); err != nil {
+	if err := WriteFileAtomic(filepath.Join(runeDir, ApprovalsFile), out, 0o644); err != nil {
 		return Approval{}, err
 	}
 	return a, nil

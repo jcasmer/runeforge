@@ -306,7 +306,7 @@ func TestServerEvents(t *testing.T) {
 }
 
 func TestWebFiles(t *testing.T) {
-	for _, f := range []string{"index.html", "app.js", "studio.css", "vendor/vue.global.prod.js", "vendor/quasar.umd.prod.js", "vendor/quasar.prod.css", "vendor/inter.woff2", "vendor/LICENSES.md"} {
+	for _, f := range []string{"index.html", "app.js", "markdown.js", "studio.css", "vendor/vue.global.prod.js", "vendor/quasar.umd.prod.js", "vendor/quasar.prod.css", "vendor/inter.woff2", "vendor/LICENSES.md"} {
 		if _, err := fs.Stat(Web(), f); err != nil {
 			t.Errorf("falta %s en el binario: %v", f, err)
 		}
@@ -314,6 +314,18 @@ func TestWebFiles(t *testing.T) {
 	index, _ := fs.ReadFile(Web(), "index.html")
 	if strings.Contains(string(index), `src="http`) || strings.Contains(string(index), `href="http`) {
 		t.Error("el panel no carga nada de internet: todo sale del binario")
+	}
+	// markdown.js tiene que cargarse antes que app.js, que lo usa al arrancar.
+	if md, app := strings.Index(string(index), `src="markdown.js"`), strings.Index(string(index), `src="app.js"`); md < 0 || md > app {
+		t.Error("index.html carga markdown.js antes que app.js")
+	}
+	// El documento se escapa antes de darle formato: el renderizador no
+	// puede usar innerHTML ni evaluar código.
+	md, _ := fs.ReadFile(Web(), "markdown.js")
+	for _, bad := range []string{"innerHTML", "eval(", "new Function"} {
+		if strings.Contains(string(md), bad) {
+			t.Errorf("markdown.js no debe usar %s", bad)
+		}
 	}
 }
 

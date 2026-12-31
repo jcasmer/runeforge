@@ -130,4 +130,23 @@ func TestReleaseWorkflow(t *testing.T) {
 			t.Errorf("falta compilar %s", target)
 		}
 	}
+	if !strings.Contains(text, "git merge-base --is-ancestor") {
+		t.Error("solo se publica un commit que ya está en main")
+	}
+	// Solo el job que publica puede escribir, y no compila: sube lo que armó
+	// el job sin permisos.
+	compilar, publicar, ok := strings.Cut(text, "\n  publicar:")
+	if !ok || strings.Contains(compilar, "contents: write") || !strings.Contains(publicar, "contents: write") || strings.Contains(publicar, "go build") || strings.Contains(publicar, "actions/checkout") {
+		t.Error("contents: write va solo en el job publicar, que no compila ni hace checkout")
+	}
+	// Las acciones van fijadas por commit: una etiqueta se puede mover.
+	for _, line := range strings.Split(text, "\n") {
+		if _, ref, found := strings.Cut(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- ")), "uses: "); found {
+			at := strings.LastIndex(ref, "@")
+			sha := strings.Fields(ref[at+1:])[0]
+			if at < 0 || len(sha) != 40 {
+				t.Errorf("%q no está fijada por commit", ref)
+			}
+		}
+	}
 }
