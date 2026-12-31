@@ -1,0 +1,11 @@
+{
+  "name": "runeforge",
+  "description": "Flujo de desarrollo agéntico: de un requerimiento a un PR revisado, con roles, skills y hooks.",
+  "version": "0.1.0",
+  "author": {
+    "name": "jcasmer",
+    "url": "https://github.com/jcasmer"
+  },
+  "repository": "https://github.com/jcasmer/runeforge",
+  "license": "MIT"
+}
