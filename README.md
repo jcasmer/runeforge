@@ -6,7 +6,7 @@ Un requerimiento pasa por análisis, PRD, arquitectura y épicas; cada épica de
 
 ## Estado
 
-Versión 0.1.0: la base del plugin y su CI. Cada etapa entra como un issue y un PR.
+La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR.
 
 | Nivel | Qué trae | Estado |
 | --- | --- | --- |
