@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/jcasmer/runeforge/internal/spec"
@@ -24,18 +25,35 @@ import (
 
 // Input son los campos del JSON de Claude Code que usan estos hooks.
 type Input struct {
-	HookEventName string    `json:"hook_event_name"`
-	ToolName      string    `json:"tool_name"`
-	ToolInput     ToolInput `json:"tool_input"`
-	Cwd           string    `json:"cwd"`
-	AgentType     string    `json:"agent_type"`
+	HookEventName  string    `json:"hook_event_name"`
+	ToolName       string    `json:"tool_name"`
+	ToolInput      ToolInput `json:"tool_input"`
+	Cwd            string    `json:"cwd"`
+	AgentType      string    `json:"agent_type"`
+	StopHookActive bool      `json:"stop_hook_active"`
 }
 
-// ToolInput reúne los campos de entrada de Bash, Edit, Write y NotebookEdit.
+// ToolInput reúne los campos de entrada de Bash, Edit, MultiEdit, Write y
+// NotebookEdit.
 type ToolInput struct {
 	Command      string `json:"command"`
 	FilePath     string `json:"file_path"`
 	NotebookPath string `json:"notebook_path"`
+	Content      string `json:"content"`
+	NewString    string `json:"new_string"`
+	NewSource    string `json:"new_source"`
+	Edits        []struct {
+		NewString string `json:"new_string"`
+	} `json:"edits"`
+}
+
+// Text devuelve el texto nuevo que la herramienta va a escribir.
+func (t ToolInput) Text() string {
+	parts := []string{t.Content, t.NewString, t.NewSource}
+	for _, e := range t.Edits {
+		parts = append(parts, e.NewString)
+	}
+	return strings.Join(parts, "\n")
 }
 
 // Path devuelve el archivo que toca la herramienta, si toca alguno.
@@ -61,6 +79,7 @@ func blockf(f string, a ...any) Decision { return block(fmt.Sprintf(f, a...)) }
 type Env struct {
 	CurrentBranch func(dir string) string
 	Run           func(dir string, argv []string) error
+	Shell         func(dir, command string) (string, error)
 }
 
 // DefaultEnv usa git y ejecuta comandos reales.
@@ -81,6 +100,17 @@ func DefaultEnv() Env {
 				return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 			}
 			return nil
+		},
+		Shell: func(dir, command string) (string, error) {
+			// Los comandos de project.yaml los escribe el proyecto, como los
+			// de un CI, y pueden encadenar con &&: van por la shell.
+			cmd := exec.Command("sh", "-c", command)
+			if runtime.GOOS == "windows" {
+				cmd = exec.Command("cmd", "/C", command)
+			}
+			cmd.Dir = dir
+			out, err := cmd.CombinedOutput()
+			return string(out), err
 		},
 	}
 }
@@ -107,7 +137,7 @@ func Run(name string, stdin io.Reader, stderr io.Writer, env Env) int {
 	case "guard-edit":
 		file := in.ToolInput.Path()
 		root, p := findProject(filepath.Dir(file))
-		d = GuardEdit(file, root, p, in.AgentType)
+		d = GuardEdit(file, in.ToolInput.Text(), root, p, in.AgentType)
 	case "format":
 		file := in.ToolInput.Path()
 		root, p := findProject(filepath.Dir(file))
@@ -117,6 +147,9 @@ func Run(name string, stdin io.Reader, stderr io.Writer, env Env) int {
 			_, _ = fmt.Fprintf(stderr, "rune hook format: %v\n", err)
 		}
 		return 0
+	case "gate":
+		root, p := findProject(in.Cwd)
+		d = Gate(root, p, in.StopHookActive, env.Shell)
 	default:
 		_, _ = fmt.Fprintf(stderr, "hook desconocido: %s (conocidos: %s)\n", name, strings.Join(spec.HookNames, ", "))
 		return 1

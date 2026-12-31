@@ -63,9 +63,10 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune doctor` | Comprueba que el proyecto sea un repo git, que `project.yaml` sea válido y que las herramientas estén instaladas |
 | `rune validate` | Valida épicas, historias y `project.yaml` |
 | `rune story mark <id> -pasa=true` | Registra el resultado de un intento; la única forma de cambiar `pasa` e `intentos` |
+| `rune cover -min 80 cover.out` | Falla si la cobertura de un perfil de Go queda bajo el mínimo |
 | `rune hook <nombre>` | Lo llama Claude Code; no se usa a mano |
 
-Cada proyecto declara en `.rune/project.yaml` sus comandos de prueba, lint y formato, las herramientas que necesita y los patrones de sus archivos de prueba. Así Runeforge funciona igual con Go, Python o TypeScript.
+Cada proyecto declara en `.rune/project.yaml` sus comandos de prueba, lint, cobertura y formato, las herramientas que necesita y los patrones de sus archivos de prueba. Así Runeforge funciona igual con Go, Python o TypeScript.
 
 ## Hooks
 
@@ -74,8 +75,9 @@ Lo que se puede garantizar no se le pide al modelo. Con el plugin activo y `rune
 | Hook | Cuándo | Qué hace |
 | --- | --- | --- |
 | `guard-bash` | Antes de cada comando de terminal | Bloquea push a una rama de `ramas_protegidas` (o a `main` y `master` si no hay `project.yaml`), push forzado, borrar ramas remotas, `gh pr merge` y escrituras a `stories.json` |
-| `guard-edit` | Antes de editar un archivo | Bloquea editar `.rune/stories.json` y que el subagente `desarrollador` toque archivos que coinciden con `pruebas` |
+| `guard-edit` | Antes de editar un archivo | Bloquea escribir un secreto (tokens de GitHub, Anthropic, OpenAI, AWS, Google, Slack, llaves privadas), editar `.rune/stories.json` y que el subagente `desarrollador` toque archivos que coinciden con `pruebas` |
 | `format` | Después de editar un archivo | Ejecuta el `format` de `project.yaml` sobre ese archivo |
+| `gate` | Cuando el desarrollador intenta terminar | Corre `test`, `lint` y `coverage`; si uno falla, no lo deja cerrar y le pasa la salida |
 
 Los hooks evitan errores de un agente; no son una defensa contra alguien que quiera saltárselos. Para eso están la protección de ramas en GitHub y la revisión humana del PR.
 

@@ -4,17 +4,47 @@
     "PreToolUse": [
       {
         "matcher": "Bash",
-        "hooks": [{ "type": "command", "command": "rune hook guard-bash", "timeout": 10 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rune hook guard-bash",
+            "timeout": 10
+          }
+        ]
       },
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [{ "type": "command", "command": "rune hook guard-edit", "timeout": 10 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rune hook guard-edit",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
-        "hooks": [{ "type": "command", "command": "rune hook format", "timeout": 30 }]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rune hook format",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "^rune:desarrollador$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rune hook gate",
+            "timeout": 600
+          }
+        ]
       }
     ]
   }

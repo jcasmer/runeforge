@@ -131,9 +131,13 @@ func writesStories(seg string, args []string) bool {
 	return false
 }
 
-// GuardEdit revisa una edición de archivo. Bloquea editar .rune/stories.json
-// y que el desarrollador modifique las pruebas de QA.
-func GuardEdit(file, root string, p *spec.Project, agentType string) Decision {
+// GuardEdit revisa una edición de archivo. Bloquea escribir un secreto,
+// editar .rune/stories.json y que el desarrollador modifique las pruebas de
+// QA.
+func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decision {
+	if kind := FindSecret(text); kind != "" {
+		return blockf("Bloqueado por Runeforge: el contenido parece incluir un secreto (%s). Ningún secreto va en el código: léelo de una variable de entorno o de un gestor de secretos.", kind)
+	}
 	norm := slash(file)
 	if strings.HasSuffix(strings.ToLower(norm), "/.rune/stories.json") {
 		return block("Bloqueado por Runeforge: stories.json solo cambia con `rune story mark <id> -pasa=true|false`.")

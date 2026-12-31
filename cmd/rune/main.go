@@ -23,6 +23,7 @@ Comandos:
   doctor                     comprueba que el proyecto esté listo para el flujo
   validate                   valida épicas, historias y project.yaml de una carpeta .rune
   story mark <id> -pasa=...  registra el resultado de un intento de una historia
+  cover -min <N> <perfil>    falla si la cobertura de un perfil de Go queda bajo N
   hook <nombre>              ejecuta un hook de Claude Code (lee el JSON de stdin)
 `
 
@@ -47,6 +48,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return validate(args[1:], stdout, stderr)
 	case "story":
 		return story(args[1:], stdout, stderr)
+	case "cover":
+		return cover(args[1:], stdout, stderr)
 	case "hook":
 		if len(args) != 2 {
 			_, _ = fmt.Fprintf(stderr, "Uso: rune hook <%s>\n", strings.Join(spec.HookNames, "|"))
@@ -157,5 +160,34 @@ func story(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	_, _ = fmt.Fprintf(stdout, "%s: pasa=%t intentos=%d\n", s.ID, s.Pasa, s.Intentos)
+	return 0
+}
+
+func cover(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("cover", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	minimum := fs.Float64("min", 0, "porcentaje mínimo de sentencias cubiertas")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 || *minimum <= 0 || *minimum > 100 {
+		_, _ = fmt.Fprint(stderr, "Uso: rune cover -min <1-100> <perfil de go test -coverprofile>\n")
+		return 2
+	}
+	data, err := os.ReadFile(fs.Arg(0))
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	pct, err := spec.GoCoverage(data)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "%s: %v\n", fs.Arg(0), err)
+		return 1
+	}
+	if pct < *minimum {
+		_, _ = fmt.Fprintf(stderr, "cobertura %.1f%%, bajo el mínimo de %.1f%%\n", pct, *minimum)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stdout, "cobertura %.1f%% (mínimo %.1f%%)\n", pct, *minimum)
 	return 0
 }

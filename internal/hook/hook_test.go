@@ -3,6 +3,7 @@ package hook
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,12 @@ func TestRun(t *testing.T) {
 		Run: func(_ string, argv []string) error {
 			formatted = argv
 			return nil
+		},
+		Shell: func(_, command string) (string, error) {
+			if command == "go test ./..." {
+				return "FAIL pago", errors.New("exit status 1")
+			}
+			return "", nil
 		},
 	}
 
@@ -47,6 +54,20 @@ func TestRun(t *testing.T) {
 		{"format tras editar", "format", map[string]any{
 			"hook_event_name": "PostToolUse", "tool_name": "Edit",
 			"tool_input": map[string]any{"file_path": filepath.Join(sub, "pago.go")},
+		}, 0, ""},
+		{"secreto en Write", "guard-edit", map[string]any{
+			"hook_event_name": "PreToolUse", "tool_name": "Write",
+			"tool_input": map[string]any{"file_path": filepath.Join(sub, "config.go"), "content": "k := \"AKIA" + "Q3EXAMPLE7ZZTOPX\""},
+		}, 2, "secreto"},
+		{"secreto en MultiEdit", "guard-edit", map[string]any{
+			"hook_event_name": "PreToolUse", "tool_name": "MultiEdit",
+			"tool_input": map[string]any{"file_path": filepath.Join(sub, "config.go"), "edits": []map[string]any{{"old_string": "a", "new_string": "AKIA" + "Q3EXAMPLE7ZZTOPX"}}},
+		}, 2, "secreto"},
+		{"gate con pruebas en rojo", "gate", map[string]any{
+			"hook_event_name": "SubagentStop", "agent_type": "rune:desarrollador", "cwd": root, "stop_hook_active": false,
+		}, 2, "FAIL pago"},
+		{"gate en reintento", "gate", map[string]any{
+			"hook_event_name": "SubagentStop", "agent_type": "rune:desarrollador", "cwd": root, "stop_hook_active": true,
 		}, 0, ""},
 		{"hook desconocido", "deploy", map[string]any{}, 1, "hook desconocido"},
 	}

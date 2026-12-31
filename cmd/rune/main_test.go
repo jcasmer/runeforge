@@ -67,3 +67,32 @@ func TestStoryMark(t *testing.T) {
 		t.Fatalf("se esperaba el código 3 por tope de intentos, llegó %d: %s", code, errOut.String())
 	}
 }
+
+func TestCover(t *testing.T) {
+	dir := t.TempDir()
+	profile := filepath.Join(dir, "cover.out")
+	// 3 de 4 sentencias cubiertas: 75%.
+	if err := os.WriteFile(profile, []byte("mode: set\na.go:1.1,2.2 3 1\na.go:3.1,4.2 1 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name     string
+		args     []string
+		wantCode int
+		want     string
+	}{
+		{"sobre el mínimo", []string{"cover", "-min", "70", profile}, 0, "75.0%"},
+		{"bajo el mínimo", []string{"cover", "-min", "80", profile}, 1, "bajo el mínimo"},
+		{"sin -min", []string{"cover", profile}, 2, "Uso"},
+		{"perfil inexistente", []string{"cover", "-min", "50", filepath.Join(dir, "no.out")}, 1, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			code := run(tt.args, strings.NewReader(""), &out, &errOut)
+			if code != tt.wantCode || !strings.Contains(out.String()+errOut.String(), tt.want) {
+				t.Fatalf("código %d (se esperaba %d), salida %q", code, tt.wantCode, out.String()+errOut.String())
+			}
+		})
+	}
+}

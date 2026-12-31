@@ -9,6 +9,10 @@ test: go test ./...
 # Comando de lint (opcional).
 lint: golangci-lint run ./...
 
+# Comando de cobertura (opcional). Su código de salida decide: falla si la
+# cobertura queda bajo el mínimo. En Python: pytest --cov --cov-fail-under=80
+coverage: go test -coverprofile=cover.out ./... && rune cover -min 80 cover.out
+
 # Comando de formato (opcional). {archivo} se reemplaza por la ruta editada.
 format: gofmt -w {archivo}
 
