@@ -229,3 +229,27 @@ func TestGuardBashDeveloperConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestGuardsInbox(t *testing.T) {
+	for _, tt := range []struct{ cmd, block string }{
+		{"rune fuentes subir /tmp/x.pdf", "lo decide una persona"},
+		{"rune fuentes agregar docs/", "lo decide una persona"},
+		{"./rune fuentes quitar docs/", "lo decide una persona"},
+		{"rune fuentes preparar", ""},
+		{"rune fuentes check", ""},
+		{"rune fuentes listar", ""},
+		{"cp /tmp/x.pdf .rune/entrada/x.pdf", "originales"},
+		{"echo hola > .rune/entrada/preparado.json", "originales"},
+		{"cat .rune/entrada/preparado.json", ""},
+	} {
+		d := GuardBash(tt.cmd, []string{"main"}, "main", false)
+		if (tt.block == "") == d.Block || (tt.block != "" && !strings.Contains(d.Reason, tt.block)) {
+			t.Errorf("%q: %+v", tt.cmd, d)
+		}
+	}
+	for _, f := range []string{"/repo/.rune/entrada/contrato.pdf", `E:\app\.rune\entrada\.texto\x.txt`} {
+		if d := GuardEdit(f, "x", "/repo", nil, "rune:analista"); !d.Block || !strings.Contains(d.Reason, "originales") {
+			t.Errorf("%s: %+v", f, d)
+		}
+	}
+}

@@ -96,6 +96,7 @@
       const toast = ref(null);
       const busy = ref(false);
       const review = ref(null); // { etapa, titulo, texto, nota, error }
+      const sources = ref(null); // { ruta, error, subiendo, arrastrando }
       const deciding = ref(null); // { id, decision, motivo, error }
       const restoring = ref(null); // { id, nombre, motivo, error }
       const now = ref(Date.now());
@@ -181,6 +182,74 @@
         }
       };
 
+      const ACCEPT = ".md,.txt,.csv,.tsv,.json,.yaml,.yml,.xml,.html,.pdf,.png,.jpg,.jpeg,.gif,.webp,.docx,.xlsx";
+      const openSources = () => { sources.value = { ruta: "", error: "", subiendo: 0, arrastrando: false }; };
+      const readBase64 = (file) => new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(",")[1] || "");
+        r.onerror = () => reject(new Error(`No se pudo leer ${file.name}`));
+        r.readAsDataURL(file);
+      });
+      const uploadFiles = async (list) => {
+        const files = Array.from(list || []);
+        if (!files.length || !sources.value) return;
+        sources.value.error = "";
+        sources.value.arrastrando = false;
+        const errors = [];
+        let ok = 0;
+        for (const f of files) {
+          sources.value.subiendo++;
+          try {
+            await post("api/fuentes/subir", { nombre: f.name, contenido: await readBase64(f) });
+            ok++;
+          } catch (e) {
+            errors.push(e.message);
+          } finally {
+            if (sources.value) sources.value.subiendo--;
+          }
+        }
+        if (sources.value) sources.value.error = errors.join(" · ");
+        await refresh();
+        if (ok) notify(`${ok} archivo(s) en la bandeja. Prepara las fuentes antes de recolectar.`);
+      };
+      const sourcePath = async (accion, fuente) => {
+        if (!fuente.trim()) { sources.value.error = "Escribe la ruta de un archivo o carpeta, o mcp:<conector>."; return; }
+        busy.value = true;
+        try {
+          const data = await post("api/fuentes/ruta", { accion, fuente: fuente.trim() });
+          if (accion === "agregar") sources.value.ruta = "";
+          sources.value.error = "";
+          await refresh();
+          notify(data.mensaje);
+        } catch (e) {
+          sources.value.error = e.message;
+        } finally {
+          busy.value = false;
+        }
+      };
+      const prepareSources = async () => {
+        busy.value = true;
+        try {
+          const data = await post("api/fuentes/preparar", {});
+          sources.value.error = "";
+          await refresh();
+          notify(data.mensaje);
+        } catch (e) {
+          sources.value.error = e.message;
+        } finally {
+          busy.value = false;
+        }
+      };
+      // Las acciones sobre las fuentes cambian el estado al instante: no
+      // espera al próximo aviso de /api/events.
+      const refresh = async () => {
+        try {
+          const res = await fetch("api/state", { cache: "no-store" });
+          if (res.ok) state.value = await res.json();
+        } catch (e) { /* el próximo evento lo trae */ }
+      };
+      const baseName = (p) => String(p).split(/[\\/]/).pop();
+
       const startDecision = (id, decision) => {
         deciding.value = { id, decision, motivo: "", error: "" };
         Vue.nextTick(() => { const el = document.getElementById("motivo"); if (el) el.focus(); });
@@ -229,6 +298,7 @@
       const onKey = (e) => {
         if (e.key === "Escape") {
           if (restoring.value) { restoring.value = null; return; }
+          if (sources.value) { sources.value = null; return; }
           if (review.value) { review.value = null; return; }
           if (deciding.value) { deciding.value = null; return; }
           selectedId.value = "";
@@ -322,7 +392,7 @@
       return {
         state, error, live, view, query, epic, selectedId, selected, now, dark,
         columns, totals, maxCost, toggleTheme, epicTitle, blocks, stageOf,
-        toast, busy, review, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS, ROLES,
+        toast, busy, review, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS, ROLES, sources, openSources, uploadFiles, sourcePath, prepareSources, baseName, ACCEPT,
         restoring, startRestore, restore, nextCommand, copy, copied, eventView, meter,
         svg, money, duration, when, ago, STAGES,
       };
@@ -374,6 +444,7 @@
       <section class="plan" v-if="state && view === 'board'" aria-label="Planeación">
         <div class="plan-head">
           <div><div class="plan-title">Planeación</div><div class="plan-sub">{{ planDone }} de {{ state.planeacion.length }} pasos completos. Las aprobaciones son tuyas: el agente no puede aprobar.</div></div>
+          <button v-if="state.token" class="btn" @click="openSources"><span v-html="svg('doc', 15)"></span>Fuentes</button>
         </div>
         <ol class="steps">
           <li v-for="(p, i) in state.planeacion" :key="p.id" class="step" :class="{ done: p.listo && (!p.aprobable || (p.aprobacion && p.aprobacion.estado === 'aprobada')), wait: p.aprobable && p.listo && (!p.aprobacion || p.aprobacion.estado !== 'aprobada') }">
@@ -599,6 +670,69 @@
           <button type="button" class="btn ghost" @click="review = null">Cancelar</button>
         </div>
       </form>
+    </div>
+  </transition>
+
+
+  <transition name="fade"><div v-if="sources" class="scrim top-scrim" @click="sources = null"></div></transition>
+  <transition name="fade">
+    <div v-if="sources && state" class="dialog" role="dialog" aria-modal="true" aria-label="Fuentes de la recolección">
+      <div class="dialog-head">
+        <div>
+          <h2>Fuentes</h2>
+          <div class="plan-sub">Lo que el analista lee para armar el contexto y las épicas. Los archivos quedan en .rune/entrada, fuera de git; al repo solo entran los resúmenes que apruebes.</div>
+        </div>
+        <button class="btn icon ghost" @click="sources = null" aria-label="Cerrar" v-html="svg('x')"></button>
+      </div>
+      <div class="dialog-body sources">
+        <div v-if="sources.error" class="field-error" role="alert">{{ sources.error }}</div>
+        <section>
+          <h3 class="src-title">Subir archivos</h3>
+          <label class="dropzone" :class="{ over: sources.arrastrando }"
+                 @dragover.prevent="sources.arrastrando = true" @dragleave.prevent="sources.arrastrando = false"
+                 @drop.prevent="uploadFiles($event.dataTransfer.files)">
+            <input type="file" multiple :accept="ACCEPT" class="visually-hidden" @change="uploadFiles($event.target.files); $event.target.value = ''">
+            <span v-html="svg('doc', 20)"></span>
+            <span><strong>Arrastra archivos aquí</strong> o haz clic para elegirlos</span>
+            <span class="plan-sub">PDF, Word (.docx), Excel (.xlsx), imágenes y texto, hasta 30 MB. Audio todavía no.</span>
+            <span v-if="sources.subiendo" class="plan-sub">Subiendo {{ sources.subiendo }}…</span>
+          </label>
+          <ul class="src-list" v-if="state.fuentes.bandeja.length">
+            <li v-for="f in state.fuentes.bandeja" :key="f"><span class="mono">{{ f }}</span></li>
+          </ul>
+        </section>
+        <section>
+          <h3 class="src-title">Rutas y conectores</h3>
+          <form class="src-add" @submit.prevent="sourcePath('agregar', sources.ruta)">
+            <input v-model="sources.ruta" class="field" aria-label="Ruta o conector" placeholder="docs/, E:\\Proyectos\\especificaciones o mcp:google-drive">
+            <button type="submit" class="btn" :disabled="busy">Agregar</button>
+          </form>
+          <ul class="src-list" v-if="state.fuentes.declaradas.length">
+            <li v-for="d in state.fuentes.declaradas" :key="d">
+              <span class="mono">{{ d }}</span>
+              <button class="btn ghost small" :disabled="busy" @click="sourcePath('quitar', d)">Quitar</button>
+            </li>
+          </ul>
+          <p v-else class="plan-sub">Ninguna todavía. Quedan en .rune/project.yaml, en la clave fuentes.</p>
+        </section>
+        <section>
+          <div class="src-head">
+            <h3 class="src-title">Preparación</h3>
+            <button class="btn primary" :disabled="busy" @click="prepareSources">Preparar fuentes</button>
+          </div>
+          <p class="plan-sub">Convierte Word y Excel a texto y revisa que cada archivo se pueda leer. Después, /rune:feature hace la recolección y tú apruebas el corpus.</p>
+          <ul class="src-list" v-if="state.fuentes.preparado">
+            <li v-for="f in state.fuentes.preparado.archivos" :key="f.origen" :class="{ bad: f.estado === 'rechazada' }">
+              <span v-html="svg(f.estado === 'rechazada' ? 'x' : 'check', 14)"></span>
+              <span class="mono" :title="f.origen">{{ baseName(f.origen) }}</span>
+              <span class="plan-sub">{{ f.estado === 'rechazada' ? f.motivo : (f.estado === 'convertida' ? 'convertido a texto' : f.tipo) }}</span>
+            </li>
+            <li v-for="c in state.fuentes.preparado.conectores || []" :key="c">
+              <span v-html="svg('bolt', 14)"></span><span class="mono">{{ c }}</span><span class="plan-sub">lo lee el analista con el conector</span>
+            </li>
+          </ul>
+        </section>
+      </div>
     </div>
   </transition>
 

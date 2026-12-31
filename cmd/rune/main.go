@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jcasmer/runeforge"
+	"github.com/jcasmer/runeforge/internal/fuentes"
 	"github.com/jcasmer/runeforge/internal/hook"
 	"github.com/jcasmer/runeforge/internal/human"
 	"github.com/jcasmer/runeforge/internal/runlog"
@@ -41,7 +42,7 @@ Comandos:
                              vuelve la historia a un checkpoint con un commit nuevo
   skills <etapa> [-historia <id>]
                              lista las skills de una etapa (project.yaml y la épica) y lo registra
-  fuentes check              revisa el corpus de la recolección: índice, resúmenes y secretos
+  fuentes <subcomando>       recolección: listar, subir, agregar, quitar, preparar y check
   approve <etapa>            aprueba la versión actual: fuentes, prd o arquitectura
   approval status <etapa>    0 aprobada, 1 falta, 3 venció porque el documento cambió
   cover -min <N> <perfil>    falla si la cobertura de un perfil de Go queda bajo N
@@ -650,28 +651,150 @@ func skillsCmd(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// fuentesCmd revisa el corpus que juntó la etapa de recolección.
+// fuentesCmd agrupa la recolección desde la terminal: lo mismo que Studio.
 func fuentesCmd(args []string, stdout, stderr io.Writer) int {
-	const usage = "Uso: rune fuentes check [-dir .rune]\n"
-	if len(args) < 1 || args[0] != "check" {
+	const usage = `Uso: rune fuentes <subcomando> [-dir .rune]
+  listar                       rutas declaradas, bandeja y resultado de preparar
+  subir <archivo>...           copia archivos a la bandeja (.rune/entrada, fuera de git)
+  agregar <ruta|mcp:conector>  declara una fuente en project.yaml
+  quitar <ruta|mcp:conector>   la quita de project.yaml (no borra archivos)
+  preparar                     convierte Word y Excel a texto y revisa qué se puede leer
+  check                        revisa el corpus de .rune/fuentes: índice, resúmenes y secretos
+`
+	if len(args) < 1 {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
 	}
-	fs := flag.NewFlagSet("fuentes check", flag.ContinueOnError)
+	sub := args[0]
+	fs := flag.NewFlagSet("fuentes "+sub, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dir := fs.String("dir", ".rune", "carpeta .rune del proyecto")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
-	if errs := human.CheckCorpus(*dir); len(errs) > 0 {
-		_, _ = fmt.Fprintf(stderr, "%d problema(s) en el corpus:\n", len(errs))
-		for _, err := range errs {
-			_, _ = fmt.Fprintf(stderr, "  - %v\n", err)
-		}
+	rest := fs.Args()
+	root := filepath.Dir(*dir)
+	fail := func(err error) int {
+		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	_, _ = fmt.Fprintln(stdout, "El corpus es válido. Una persona lo aprueba con `rune approve fuentes` o en Runeforge Studio.")
-	return 0
+
+	switch sub {
+	case "check":
+		if errs := human.CheckCorpus(*dir); len(errs) > 0 {
+			_, _ = fmt.Fprintf(stderr, "%d problema(s) en el corpus:\n", len(errs))
+			for _, err := range errs {
+				_, _ = fmt.Fprintf(stderr, "  - %v\n", err)
+			}
+			return 1
+		}
+		_, _ = fmt.Fprintln(stdout, "El corpus es válido. Una persona lo aprueba con `rune approve fuentes` o en Runeforge Studio.")
+		return 0
+	case "subir":
+		if len(rest) == 0 {
+			_, _ = fmt.Fprint(stderr, usage)
+			return 2
+		}
+		code := 0
+		for _, p := range rest {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, err)
+				code = 1
+				continue
+			}
+			name, err := fuentes.Upload(root, *dir, filepath.Base(p), data)
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, err)
+				code = 1
+				continue
+			}
+			_, _ = fmt.Fprintf(stdout, "%s → %s\n", p, filepath.Join(*dir, fuentes.InboxDir, name))
+		}
+		return code
+	case "agregar", "quitar":
+		if len(rest) != 1 {
+			_, _ = fmt.Fprint(stderr, usage)
+			return 2
+		}
+		var list []string
+		var err error
+		if sub == "agregar" {
+			list, err = fuentes.AddSource(root, *dir, rest[0])
+		} else {
+			list, err = fuentes.RemoveSource(*dir, rest[0])
+		}
+		if err != nil {
+			return fail(err)
+		}
+		_, _ = fmt.Fprintf(stdout, "Fuentes en project.yaml: %d\n", len(list))
+		for _, s := range list {
+			_, _ = fmt.Fprintf(stdout, "  %s\n", s)
+		}
+		return 0
+	case "preparar":
+		m, err := fuentes.Prepare(root, *dir)
+		if err != nil {
+			return fail(err)
+		}
+		printManifest(stdout, m)
+		return 0
+	case "listar":
+		declared, err := fuentes.Declared(*dir)
+		if err != nil {
+			return fail(err)
+		}
+		inbox, err := fuentes.InboxFiles(*dir)
+		if err != nil {
+			return fail(err)
+		}
+		_, _ = fmt.Fprintf(stdout, "Rutas en project.yaml: %d\n", len(declared))
+		for _, s := range declared {
+			_, _ = fmt.Fprintf(stdout, "  %s\n", s)
+		}
+		_, _ = fmt.Fprintf(stdout, "En la bandeja (%s): %d\n", filepath.Join(*dir, fuentes.InboxDir), len(inbox))
+		for _, s := range inbox {
+			_, _ = fmt.Fprintf(stdout, "  %s\n", s)
+		}
+		m, err := fuentes.LoadManifest(*dir)
+		if err != nil {
+			return fail(err)
+		}
+		if m == nil {
+			_, _ = fmt.Fprintln(stdout, "Todavía no se preparó: corre `rune fuentes preparar`.")
+			return 0
+		}
+		printManifest(stdout, *m)
+		return 0
+	default:
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
+	}
+}
+
+func printManifest(w io.Writer, m fuentes.Manifest) {
+	listos, rechazados := 0, 0
+	for _, f := range m.Archivos {
+		if f.Estado == fuentes.Rechazada {
+			rechazados++
+		} else {
+			listos++
+		}
+	}
+	_, _ = fmt.Fprintf(w, "Preparado: %d listo(s) para leer, %d rechazado(s)\n", listos, rechazados)
+	for _, f := range m.Archivos {
+		switch f.Estado {
+		case fuentes.Rechazada:
+			_, _ = fmt.Fprintf(w, "  ✗ %s: %s\n", f.Origen, f.Motivo)
+		case fuentes.Convertida:
+			_, _ = fmt.Fprintf(w, "  ✓ %s (convertido a texto)\n", f.Origen)
+		default:
+			_, _ = fmt.Fprintf(w, "  ✓ %s\n", f.Origen)
+		}
+	}
+	for _, c := range m.Conectores {
+		_, _ = fmt.Fprintf(w, "  · %s (lo lee el analista con el conector, si está disponible)\n", c)
+	}
 }
 
 // keepProjectSkills copia la carpeta de cada skill del proyecto a una carpeta

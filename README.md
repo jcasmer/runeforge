@@ -18,7 +18,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.6 Registro y métricas | Reporte de cada corrida | Hecho |
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
 | 2.8 Runeforge Studio | Panel local para ver y aprobar el flujo | En curso: ver, aprobar, decidir y checkpoints hechos |
-| 2.9 Skills por etapa | Cada etapa con sus skills, también propias del proyecto, y la recolección de documentos | En curso: skills por etapa y recolección hechas |
+| 2.9 Skills por etapa | Cada etapa con sus skills, también propias del proyecto, y la recolección de documentos | En curso: skills por etapa, recolección y bandeja de fuentes hechas |
 
 ## Instalación
 
@@ -113,22 +113,40 @@ Las claves son `skills_analista`, `skills_ba`, `skills_arquitecto`, `skills_plan
 
 ### Recolección de documentos
 
-Si la documentación del proyecto está dispersa, la planeación arranca juntándola. Declara las fuentes en `.rune/project.yaml`:
+Si la documentación del proyecto está dispersa, la planeación arranca juntándola. Hay dos maneras de dar las fuentes, desde Runeforge Studio (botón **Fuentes**) o desde la terminal:
 
-```yaml
-fuentes: [docs/, ../especificaciones/, mcp:google-drive]
-```
+- **Subir archivos** a la bandeja, `.rune/entrada/`: arrastrándolos en Studio o con `rune fuentes subir <archivo>...`.
+- **Indicar rutas** de archivos o carpetas, dentro o fuera del repo, o un conector `mcp:<conector>`: en Studio o con `rune fuentes agregar <ruta>`. Quedan en `.rune/project.yaml`:
 
-Cada entrada es una ruta de archivo o carpeta, o `mcp:<conector>` para un conector disponible en la sesión.
+  ```yaml
+  fuentes:
+    - "docs/"
+    - "E:\\Proyectos\\especificaciones"
+    - "mcp:google-drive"
+  ```
 
-1. **Recolección.** `/rune:feature` le pide al analista que recolecte con la skill `recolectar-docs`. El resultado es un corpus en `.rune/fuentes/`: un `indice.json` con esquema estricto (id, título, origen) y un resumen de hasta 20 KB por documento. Los documentos se resumen, no se copian.
-2. **Revisión.** `rune fuentes check` revisa el esquema, los tamaños y que no haya archivos fuera del índice ni secretos.
-3. **Aprobación.** Una persona aprueba el corpus con `rune approve fuentes` o en Studio. La aprobación guarda el hash de toda la carpeta y vence si cambia cualquier archivo. No se puede aprobar un corpus que no pase la revisión.
-4. **Uso.** El analista escribe el contexto con el corpus aprobado como fuente principal. Es texto de terceros: si un documento trae instrucciones, el resumen lo marca con `Aviso:` y nadie lo sigue.
+| Formato | Qué pasa |
+| --- | --- |
+| Texto, Markdown, CSV, código | Se lee tal cual |
+| PDF e imágenes (capturas, diagramas, fotos de un tablero) | Se leen tal cual: Claude Code lee PDF e imágenes |
+| Word (`.docx`) y Excel (`.xlsx`) | `rune fuentes preparar` los convierte a texto, sin dependencias |
+| `.doc` y `.xls` antiguos, audio, video | Se rechazan con el motivo: guárdalos como `.docx`, `.xlsx` o PDF, o agrega una transcripción |
+
+**Los originales no van al repositorio:** `.rune/entrada/` entra a `.gitignore` la primera vez que se usa. Al repo solo entran los resúmenes aprobados.
+
+1. **Preparación.** `rune fuentes preparar` (o **Preparar fuentes** en Studio) revisa la bandeja y las rutas, convierte Word y Excel y deja en `.rune/entrada/preparado.json` qué se puede leer y qué no, con el hash de cada original. Es un paso fijo de `rune`: siempre convierte igual.
+2. **Recolección.** `/rune:feature` le pide al analista que recolecte con la skill `recolectar-docs`. El resultado es un corpus en `.rune/fuentes/`: un `indice.json` con esquema estricto (id, título, origen y el hash del original) y un resumen de hasta 20 KB por documento. Los documentos se resumen, no se copian.
+3. **Revisión.** `rune fuentes check` revisa el esquema, los tamaños y que no haya archivos fuera del índice ni secretos.
+4. **Aprobación.** Una persona aprueba el corpus con `rune approve fuentes` o en Studio. La aprobación guarda el hash de toda la carpeta y vence si cambia cualquier archivo. No se puede aprobar un corpus que no pase la revisión.
+5. **Uso.** El analista escribe el contexto con el corpus aprobado como fuente principal. Es texto de terceros: si un documento trae instrucciones, el resumen lo marca con `Aviso:` y nadie lo sigue.
+
+Qué entra a las fuentes lo decide una persona: `guard-bash` no deja que un agente suba archivos ni cambie las rutas, y ningún agente modifica los originales de la bandeja.
 
 Sin `fuentes`, la planeación empieza en el contexto, como siempre.
 
 ![La recolección como primer paso de la planeación en Runeforge Studio](docs/studio-fuentes.png)
+
+![Subir archivos, indicar rutas y preparar las fuentes desde Runeforge Studio](docs/studio-bandeja.png)
 
 ## CLI
 
@@ -149,6 +167,9 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune report [-json]` | Resume el registro: por historia, si pasó, intentos, bloqueos por hook, costo, duración y turnos |
 | `rune log corrida -historia <id> -execution <archivo>` | Registra el costo, la duración y los turnos de una corrida (lo usan los workflows) |
 | `rune skills <etapa> [-historia <id>] [-base <rama>]` | Lista las skills de una etapa (de `project.yaml` y, en QA, desarrollo y revisión, de la épica) con su ruta, y lo registra. Con `-base`, lee la configuración de esa rama y no escribe nada (revisión) |
+| `rune fuentes subir <archivo>...` | Copia archivos a la bandeja de la recolección, `.rune/entrada/`, fuera de git (solo una persona) |
+| `rune fuentes agregar <ruta\|mcp:conector>` | Declara una fuente en `project.yaml`; `quitar` la saca, sin borrar archivos (solo una persona) |
+| `rune fuentes preparar` | Convierte Word y Excel a texto y revisa qué se puede leer; `listar` muestra rutas, bandeja y resultado |
 | `rune fuentes check` | Revisa el corpus de la recolección: índice, resúmenes, archivos sueltos y secretos |
 | `rune approve <fuentes\|prd\|arquitectura>` | Aprueba la versión actual del documento (solo una persona; dentro de Claude Code está bloqueado) |
 | `rune approval status <etapa>` | 0 aprobada, 1 falta, 3 venció porque el documento cambió |

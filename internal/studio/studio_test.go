@@ -3,6 +3,7 @@ package studio
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -836,5 +837,82 @@ func TestServerRestoreBadBody(t *testing.T) {
 	}.Handler()
 	if rec := post(h, "/api/restore", `{"id":"EP-01-H1","otro":1}`); rec.Code != 400 {
 		t.Fatalf("cuerpo con campos desconocidos: %d", rec.Code)
+	}
+}
+
+func TestServerSources(t *testing.T) {
+	h, runeDir := writeServer(t)
+	root := filepath.Dir(runeDir)
+	mustWrite(t, filepath.Join(root, "docs", "api.md"), "# API")
+
+	b64 := base64.StdEncoding.EncodeToString([]byte("%PDF-1.7"))
+	rec := post(h, "/api/fuentes/subir", `{"nombre":"Contrato.pdf","contenido":"`+b64+`"}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Contrato.pdf quedó en la bandeja") {
+		t.Fatalf("subir: %d %s", rec.Code, rec.Body.String())
+	}
+	for name, tc := range map[string]struct{ body, want string }{
+		"audio":           {`{"nombre":"r.mp3","contenido":"` + b64 + `"}`, "transcripción"},
+		"base64 inválido": {`{"nombre":"a.pdf","contenido":"%%%"}`, "base64"},
+		"campo extra":     {`{"nombre":"a.pdf","contenido":"","x":1}`, "cuerpo inválido"},
+	} {
+		if rec := post(h, "/api/fuentes/subir", tc.body); rec.Code != 400 || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+
+	if rec := post(h, "/api/fuentes/ruta", `{"accion":"agregar","fuente":"docs/"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), "docs/ quedó en las fuentes") {
+		t.Fatalf("agregar ruta: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := post(h, "/api/fuentes/ruta", `{"accion":"agregar","fuente":"no-existe/"}`); rec.Code != 400 || !strings.Contains(rec.Body.String(), "no existe") {
+		t.Fatalf("ruta inexistente: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := post(h, "/api/fuentes/ruta", `{"accion":"borrar","fuente":"docs/"}`); rec.Code != 400 {
+		t.Fatalf("acción desconocida: %d", rec.Code)
+	}
+	if rec := post(h, "/api/fuentes/ruta", `{"accion":"agregar","fuente":"docs/","x":1}`); rec.Code != 400 {
+		t.Fatalf("campo extra: %d", rec.Code)
+	}
+
+	rec = post(h, "/api/fuentes/preparar", `{}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "2 archivo(s) listos para leer, 0 rechazado(s)") {
+		t.Fatalf("preparar: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := post(h, "/api/fuentes/preparar", `{"x":1}`); rec.Code != 400 {
+		t.Fatalf("preparar con campo extra: %d", rec.Code)
+	}
+
+	req := httptest.NewRequest("GET", "/api/state", nil)
+	req.Host = "127.0.0.1:7777"
+	got := httptest.NewRecorder()
+	h.ServeHTTP(got, req)
+	var st State
+	if err := json.Unmarshal(got.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Fuentes == nil || strings.Join(st.Fuentes.Declaradas, ",") != "docs/" || strings.Join(st.Fuentes.Bandeja, ",") != "Contrato.pdf" || st.Fuentes.Preparado == nil || len(st.Fuentes.Preparado.Archivos) != 2 {
+		t.Fatalf("estado de las fuentes: %+v", st.Fuentes)
+	}
+	if st.Planeacion[0].ID != "fuentes" {
+		t.Fatal("con fuentes aparece el paso de recolección")
+	}
+
+	if rec := post(h, "/api/fuentes/ruta", `{"accion":"quitar","fuente":"docs/"}`); rec.Code != 200 {
+		t.Fatalf("quitar ruta: %d %s", rec.Code, rec.Body.String())
+	}
+	mustWrite(t, filepath.Join(runeDir, "project.yaml"), "fuentes:\n  - \"no-existe/\"\n")
+	if rec := post(h, "/api/fuentes/preparar", `{}`); rec.Code != 400 || !strings.Contains(rec.Body.String(), "no existe") {
+		t.Fatalf("preparar con una fuente que no existe: %d %s", rec.Code, rec.Body.String())
+	}
+	mustWrite(t, filepath.Join(runeDir, "entrada", "preparado.json"), "{roto")
+	got = httptest.NewRecorder()
+	h.ServeHTTP(got, req)
+	if !strings.Contains(got.Body.String(), "preparado.json inválido") {
+		t.Fatal("un preparado.json roto queda como aviso")
+	}
+
+	// Sin token, nada se escribe.
+	ro := Server{Build: func() (State, error) { return State{}, nil }, Files: Web(), RuneDir: runeDir}.Handler()
+	if rec := post(ro, "/api/fuentes/subir", `{"nombre":"a.pdf","contenido":"`+b64+`"}`); rec.Code != 403 {
+		t.Fatalf("panel de solo lectura: %d", rec.Code)
 	}
 }

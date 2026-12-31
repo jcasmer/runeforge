@@ -30,17 +30,21 @@ const (
 
 // Source es un documento del corpus: de dónde salió y su resumen.
 type Source struct {
-	ID      string `json:"id"`      // doc-01, minúsculas, números y guiones
-	Titulo  string `json:"titulo"`  // nombre legible
-	Origen  string `json:"origen"`  // ruta del archivo o mcp:<conector>:<documento>
-	Resumen string `json:"resumen"` // archivo del resumen: <id>.md
+	ID      string `json:"id"`               // doc-01, minúsculas, números y guiones
+	Titulo  string `json:"titulo"`           // nombre legible
+	Origen  string `json:"origen"`           // ruta del archivo o mcp:<conector>:<documento>
+	Resumen string `json:"resumen"`          // archivo del resumen: <id>.md
+	SHA256  string `json:"sha256,omitempty"` // del original, si salió de un archivo preparado
 }
 
 type sourcesFile struct {
 	Documentos []Source `json:"documentos"`
 }
 
-var sourceID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+var (
+	sourceID  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
 
 // ParseSources lee indice.json con esquema estricto.
 func ParseSources(data []byte) ([]Source, error) {
@@ -99,6 +103,9 @@ func CheckSources(runeDir string) (map[string][]byte, []error) {
 		}
 		if strings.TrimSpace(d.Origen) == "" {
 			errs = append(errs, fmt.Errorf("%s: falta el origen", where))
+		}
+		if d.SHA256 != "" && !sha256Hex.MatchString(d.SHA256) {
+			errs = append(errs, fmt.Errorf("%s: sha256 inválido (64 caracteres hexadecimales en minúscula)", where))
 		}
 		if d.Resumen != d.ID+".md" {
 			errs = append(errs, fmt.Errorf("%s: el resumen debe llamarse %s.md", where, d.ID))
