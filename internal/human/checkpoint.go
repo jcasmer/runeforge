@@ -87,7 +87,9 @@ func CheckpointsOnBranch(root string, git Git, id string) ([]runlog.Event, error
 }
 
 // Restore vuelve los archivos de la historia a como estaban en un checkpoint,
-// en su rama y con un commit nuevo: no reescribe historia. No toca .rune/:
+// en su rama y con un commit nuevo: no reescribe historia. Vuelve todo el
+// árbol salvo .rune/, también archivos ajenos a la historia que cambiaron
+// después del checkpoint (por ejemplo, un merge de la base). No toca .rune/:
 // el registro y los intentos usados se conservan, así que volver no regala
 // intentos.
 func Restore(root string, git Git, id, nombre, motivo, por string) (string, error) {

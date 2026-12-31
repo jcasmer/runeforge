@@ -563,12 +563,16 @@ func storyDecide(args []string, stdout, stderr io.Writer) int {
 		who = human.Who(root)
 	}
 	// Como en Studio: la decisión queda en la rama de la historia.
-	msg, err := human.DecideOnBranch(root, human.Git(runCmd("git")), id, decision, *motivo, who)
+	msg, story, err := human.DecideOnBranch(root, human.Git(runCmd("git")), id, decision, *motivo, who)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	_, _ = fmt.Fprintf(stdout, "%s (%s)\n", msg, decision)
+	estado := "en el flujo"
+	if story.Estado != "" {
+		estado = story.Estado
+	}
+	_, _ = fmt.Fprintf(stdout, "%s (%s)\nIntentos: %d de %d. Estado: %s.\n", msg, decision, story.Intentos, story.Tope(), estado)
 	return 0
 }
 

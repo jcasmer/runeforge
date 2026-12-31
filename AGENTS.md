@@ -18,7 +18,7 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 | `templates/` | Plantillas de contexto, PRD, arquitectura, épica, revisión, historias, `project.yaml` y `github/` (workflows y plantilla de issue que copia `rune init -github`) |
 | `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`/`status`/`id`, `cover`, `review check`, `report`, `log corrida`, `approve`, `approval status`, `story decide`, `checkpoint`, `ui` y `hook` |
 | `internal/spec/` | Lectura y validación de épicas, historias y `project.yaml`; `doctor` y `story mark` |
-| `internal/human/` | Acciones de una persona: aprobar una etapa y decidir sobre una historia (las usan la CLI y Studio) |
+| `internal/human/` | Acciones de una persona: aprobar una etapa, decidir sobre una historia y volver a un checkpoint, aplicadas en la rama `feat/<id>` de la historia (`OnStoryBranch`); también guarda y lee checkpoints. Las usan la CLI y Studio |
 | `internal/runlog/` | Registro de cada corrida (`.rune/runs/<historia>.jsonl`) y `rune report` |
 | `internal/studio/` | Runeforge Studio (`rune ui`): estado del tablero, API local y el panel en `web/` (Vue y Quasar embebidos, sin compilación) |
 | `docs/` | Capturas del panel para el README |

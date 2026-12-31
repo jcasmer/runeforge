@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/jcasmer/runeforge/internal/spec"
 )
 
 // Git ejecuta git en dir y devuelve su salida.
@@ -25,6 +27,10 @@ var ErrNothingToCommit = errors.New("no hay cambios que guardar")
 //
 // apply recibe la raíz donde trabajar (con su .rune). Devuelve un mensaje
 // para la persona.
+//
+// La rama sale de la convención feat/<id en minúsculas>, la misma que usan
+// /rune:historia y los workflows. Una historia trabajada en una rama con
+// otro nombre se trata como si no tuviera rama.
 func OnStoryBranch(root string, git Git, id, msg string, apply func(workRoot string) error) (string, error) {
 	branch := "feat/" + strings.ToLower(id)
 	current := ""
@@ -43,7 +49,11 @@ func OnStoryBranch(root string, git Git, id, msg string, apply func(workRoot str
 		if where == "" {
 			where = "la rama actual"
 		}
-		return fmt.Sprintf("%s: guardado en tu copia (%s). Haz commit y push para que GitHub lo vea.", id, where), nil
+		out := fmt.Sprintf("%s: guardado en tu copia (%s). Haz commit y push para que GitHub lo vea.", id, where)
+		if isProtected(root, current) {
+			out += fmt.Sprintf(" Ojo: %s es una rama protegida; pasa el cambio a una rama feat/... antes del commit.", current)
+		}
+		return out, nil
 	}
 
 	tmp, err := os.MkdirTemp("", "rune-")
@@ -76,11 +86,35 @@ func OnStoryBranch(root string, git Git, id, msg string, apply func(workRoot str
 	return fmt.Sprintf("%s: guardado como commit en %s. Haz push de esa rama para que GitHub lo vea.", id, branch), nil
 }
 
+// isProtected dice si branch es una rama protegida según .rune/project.yaml
+// (main y master si no lo declara).
+func isProtected(root, branch string) bool {
+	if branch == "" {
+		return false
+	}
+	ramas := []string{"main", "master"}
+	if data, err := os.ReadFile(filepath.Join(root, ".rune", "project.yaml")); err == nil {
+		if p, _ := spec.ParseProject(data); len(p.RamasProtegidas) > 0 {
+			ramas = p.RamasProtegidas
+		}
+	}
+	for _, r := range ramas {
+		if r == branch {
+			return true
+		}
+	}
+	return false
+}
+
 // DecideOnBranch aplica una decisión sobre la historia en su rama.
-func DecideOnBranch(root string, git Git, id, decision, motivo, por string) (string, error) {
+// Devuelve también la historia como quedó, para mostrar su tope y estado.
+func DecideOnBranch(root string, git Git, id, decision, motivo, por string) (string, spec.Story, error) {
 	msg := fmt.Sprintf("chore: decisión sobre %s (%s)\n\n%s\n\nDecidió: %s", id, decision, strings.TrimSpace(motivo), por)
-	return OnStoryBranch(root, git, id, msg, func(work string) error {
-		_, err := Decide(filepath.Join(work, ".rune"), id, decision, motivo, por)
+	var story spec.Story
+	out, err := OnStoryBranch(root, git, id, msg, func(work string) error {
+		var err error
+		story, err = Decide(filepath.Join(work, ".rune"), id, decision, motivo, por)
 		return err
 	})
+	return out, story, err
 }

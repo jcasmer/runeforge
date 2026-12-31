@@ -34,6 +34,8 @@ Plantilla de revisión: `${CLAUDE_PLUGIN_ROOT}/templates/review.md`
 - Si las pruebas pasan y el tech lead aprueba: ejecuta `rune story mark <id> -pasa=true`, haz commit en la rama y marca el punto con `rune checkpoint <id> intento-<n>`.
 - Si algo falla: ejecuta `rune story mark <id> -pasa=false`, haz commit de lo intentado, marca `rune checkpoint <id> intento-<n>` y vuelve al paso 3 con la salida de las pruebas o los hallazgos bloqueantes. Si el comando responde con el código 3, se llegó al tope de intentos: detente y resume qué bloquea, para que una persona decida si da otro intento, replanea o descarta.
 
+Cada `rune checkpoint` escribe en `.rune/runs/<id>.jsonl`. Justo después, haz un commit solo con ese registro: `chore: checkpoint <nombre> de <id>`. Así el punto queda en la rama aunque la corrida se corte ahí, y se puede retomar o volver a él otro día.
+
 Nunca edites `stories.json` a mano (el hook `guard-edit` lo bloquea): `rune story mark` es la única forma de cambiar `pasa` e `intentos`, y valida el archivo antes de escribirlo.
 
 Volver a un checkpoint (`rune checkpoint restore`) descarta trabajo: lo decide una persona, y `guard-bash` te lo bloquea. Si crees que conviene, explica por qué y a qué punto.
