@@ -116,13 +116,24 @@ func (s Server) state(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s Server) stateJSON() ([]byte, error) {
-	st, err := s.Build()
+	st, err := s.buildState()
 	if err != nil {
 		return nil, err
 	}
+	return json.Marshal(st)
+}
+
+// buildState arma el estado con lo que agrega el servidor (token y si puede
+// ejecutar). Lo usan /api/state y las actualizaciones en vivo, para que las
+// dos respuestas sean iguales.
+func (s Server) buildState() (State, error) {
+	st, err := s.Build()
+	if err != nil {
+		return st, err
+	}
 	st.Token = s.Token
 	st.Ejecutar = s.Run != nil
-	return json.Marshal(st)
+	return st, nil
 }
 
 // doc devuelve el texto de un documento que se aprueba, para leerlo antes
@@ -309,13 +320,12 @@ func (s Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 	var last [32]byte
 	send := func() {
-		st, err := s.Build()
+		st, err := s.buildState()
 		if err != nil {
 			_, _ = fmt.Fprintf(w, "event: error\ndata: %q\n\n", err.Error())
 			flusher.Flush()
 			return
 		}
-		st.Token = s.Token
 		stamp := st.Actualizado
 		st.Actualizado = time.Time{}
 		stable, _ := json.Marshal(st)
