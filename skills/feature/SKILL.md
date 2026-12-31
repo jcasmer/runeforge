@@ -21,7 +21,7 @@ Delega cada paso en su subagente de Runeforge y pásale la ruta de su plantilla.
 1. **Contexto.** Subagente `analista`: escribe `.runeforge/context.md`.
 2. **PRD.** Subagente `ba`: escribe `.runeforge/prd.md` con criterios Dado / Cuando / Entonces.
 3. **Aprobación del PRD.** Muestra al usuario un resumen del PRD: problema, requisitos y criterios. Pregunta si lo aprueba. **No sigas hasta que el usuario diga que aprueba.** Si pide cambios, vuelve al paso 2 con sus comentarios. Al aprobar, completa la sección de aprobación con su nombre y la fecha de hoy.
-4. **Arquitectura.** Subagente `arquitecto`: escribe `.runeforge/architecture.md`.
+4. **Arquitectura.** Subagente `arquitecto`: escribe `.runeforge/architecture.md`. Pásale el nombre, la descripción y la ruta de cada skill del catálogo, para que lea completas las que aplican al stack que elija.
 5. **Aprobación de la arquitectura.** Igual que el paso 3, con la decisión, los componentes y los riesgos.
 6. **Épicas e historias.** Subagente `planificador`: escribe `.runeforge/epics/` y `.runeforge/stories.json`. Pásale el nombre y la descripción de cada skill del catálogo.
 7. **Validación.** Ejecuta `runeforge validate -dir .runeforge -skills "${CLAUDE_PLUGIN_ROOT}/skills"`. Si el comando no está instalado, indica cómo instalarlo (`go install github.com/jcasmer/runeforge/cmd/runeforge@latest`) y revisa las reglas a mano contra las plantillas. Si hay problemas, devuélveselos al planificador y repite el paso 6 una vez.
