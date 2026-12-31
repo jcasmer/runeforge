@@ -47,6 +47,12 @@ func TestGuardBash(t *testing.T) {
 		{"rune log desde el agente", "rune log corrida -historia EP-01-H1 -execution x.json", "feat/x", "lo usan los workflows"},
 		{"story mark con 2>&1 está permitido", "rune story mark EP-01-H1 -pasa=true -file .rune/stories.json 2>&1", "feat/x", ""},
 		{"redirección a otro archivo está permitida", "rune report -dir .rune > reporte.md", "feat/x", ""},
+		{"redirección con >| al registro", "echo x >| .rune/runs/a.jsonl", "feat/x", "lo escribe rune"},
+		{"rune log con ruta relativa", "./rune log corrida -historia EP-01-H1 -execution x.json", "feat/x", "lo usan los workflows"},
+		{"rune log con ruta absoluta", "/usr/local/bin/rune log corrida -historia EP-01-H1", "feat/x", "lo usan los workflows"},
+		{"rune.exe en Windows", `C:\Users\juane\go\bin\rune.exe log corrida -historia EP-01-H1`, "feat/x", "lo usan los workflows"},
+		{"git con ruta a main", "/usr/bin/git push origin main", "feat/x", "rama protegida"},
+		{"tubería normal sigue partiendo", "cat .rune/runs/a.jsonl | wc -l", "feat/x", ""},
 		{"commit en main está permitido", "git commit -m 'chore: base'", "main", ""},
 		{"otros comandos", "go test ./...", "main", ""},
 	}

@@ -20,6 +20,9 @@ func GuardBash(command string, protectedBranches []string, currentBranch string,
 		if len(args) == 0 {
 			continue
 		}
+		// El comando se compara por su nombre: ./rune, /usr/local/bin/rune
+		// y rune.exe son rune.
+		args[0] = commandName(args[0])
 
 		switch args[0] {
 		case "git":
@@ -111,8 +114,16 @@ func guardGit(args, protectedBranches []string, currentBranch string, noPush boo
 	return allow()
 }
 
+// commandName quita la ruta y la extensión .exe del ejecutable.
+func commandName(arg string) string {
+	return strings.TrimSuffix(path.Base(slash(arg)), ".exe")
+}
+
 // segments parte un comando en los comandos simples que encadena.
 func segments(command string) []string {
+	// >| es una redirección (ignora noclobber), no una tubería: se
+	// normaliza antes de partir por |.
+	command = strings.ReplaceAll(command, ">|", ">")
 	r := strings.NewReplacer("&&", "\n", "||", "\n", ";", "\n", "|", "\n", "&", "\n", "(", "\n", ")", "\n", "`", "\n", "$(", "\n")
 	return strings.Split(r.Replace(command), "\n")
 }
@@ -126,7 +137,8 @@ func skipEnv(args []string) []string {
 }
 
 // redirectRe encuentra redirecciones de salida: > archivo, >> archivo,
-// 2> archivo. No cuenta 2>&1, que no escribe en un archivo.
+// 2> archivo (y >|, que segments ya normaliza a >). No cuenta 2>&1, que no
+// escribe en un archivo.
 var redirectRe = regexp.MustCompile(`\d?>>?\s*([^\s&|;]\S*)`)
 
 func redirectTargets(seg string) []string {
