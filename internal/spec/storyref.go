@@ -62,6 +62,8 @@ const (
 	StoryPending   StoryState = iota // le quedan intentos
 	StoryPassed                      // pasó
 	StoryExhausted                   // llegó al tope sin pasar
+	StoryReplan                      // una persona la devolvió al planificador
+	StoryDiscarded                   // una persona la descartó
 )
 
 // StoryStatus lee stories.json y dice en qué estado está la historia id.
@@ -81,7 +83,11 @@ func StoryStatus(path, id string) (Story, StoryState, error) {
 		switch {
 		case s.Pasa:
 			return s, StoryPassed, nil
-		case s.Intentos >= MaxIntentos:
+		case s.Estado == EstadoReplanear:
+			return s, StoryReplan, nil
+		case s.Estado == EstadoDescartada:
+			return s, StoryDiscarded, nil
+		case s.Intentos >= s.Tope():
 			return s, StoryExhausted, nil
 		default:
 			return s, StoryPending, nil

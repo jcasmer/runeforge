@@ -40,7 +40,9 @@ func MarkStory(path, id string, pasa bool) (Story, error) {
 	switch {
 	case s.Pasa:
 		return Story{}, fmt.Errorf("la historia %s ya pasó; no se vuelve a marcar", id)
-	case s.Intentos >= MaxIntentos:
+	case s.Estado != "":
+		return Story{}, fmt.Errorf("la historia %s está en estado %q: una persona debe reactivarla", id, s.Estado)
+	case s.Intentos >= s.Tope():
 		return Story{}, fmt.Errorf("%s: %w", id, ErrTopeIntentos)
 	}
 	s.Intentos++

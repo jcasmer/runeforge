@@ -8,8 +8,15 @@
     pendiente: { label: "Pendiente", hint: "Sin rama todavía" },
     en_curso: { label: "En curso", hint: "Con rama y trabajo en marcha" },
     en_revision: { label: "En revisión", hint: "PR abierto: CI y tech lead" },
-    decision: { label: "Necesita decisión", hint: "Tope de intentos o etiqueta needs-decision" },
-    lista: { label: "Lista", hint: "Pasó o el PR entró a main" },
+    decision: { label: "Necesita decisión", hint: "Tope de intentos, para replanear o needs-decision" },
+    lista: { label: "Lista", hint: "Pasó, entró a main o se descartó" },
+  };
+
+  const DECISIONS = {
+    "otro-intento": { label: "Dar un intento más", help: "Amplía el tope en un intento. Explica qué cambia para que esta vez funcione.", primary: true },
+    replanear: { label: "Devolver al planificador", help: "El problema está en los criterios o en el alcance, no en el código. La historia sale del flujo hasta que la reactives." },
+    descartar: { label: "Descartar", help: "La historia ya no hace falta. Sale del flujo y se cierra." },
+    reactivar: { label: "Reactivar", help: "Vuelve al flujo con los intentos que le quedan.", primary: true },
   };
 
   const HOOKS = {
@@ -33,6 +40,7 @@
     bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
     alert: '<path d="M12 4 2.5 20h19zM12 10v4M12 17v.5"/>',
     branch: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M18 11c0 4-6 3-12 6"/>',
+    doc: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
     pr: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2"/>',
     ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>',
     rune: '<path d="M8 3v18M8 7l8-4M8 12l8 5M16 3v4M16 17v4"/>',
@@ -72,6 +80,10 @@
       const query = ref("");
       const epic = ref("");
       const selectedId = ref("");
+      const toast = ref(null);
+      const busy = ref(false);
+      const review = ref(null); // { etapa, titulo, texto, nota, error }
+      const deciding = ref(null); // { id, decision, motivo, error }
       const now = ref(Date.now());
       let source = null, clock = null, retry = null;
 
@@ -112,8 +124,73 @@
         window.removeEventListener("keydown", onKey);
       });
 
+      const notify = (text, tone = "ok") => {
+        toast.value = { text, tone };
+        clearTimeout(notify.t);
+        notify.t = setTimeout(() => (toast.value = null), 4500);
+      };
+
+      // Las acciones van con el token de la sesión y como JSON: el servidor
+      // rechaza cualquier otra cosa.
+      const post = async (path, body) => {
+        const res = await fetch(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Rune-Token": state.value ? state.value.token : "" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+        return data;
+      };
+
+      const openReview = async (step) => {
+        review.value = { etapa: step.id, titulo: step.titulo, texto: "", nota: "", error: "", cargando: true, aprobacion: step.aprobacion };
+        try {
+          const res = await fetch(`api/doc?etapa=${encodeURIComponent(step.id)}`);
+          review.value.texto = res.ok ? await res.text() : "";
+          if (!res.ok) review.value.error = await res.text();
+        } catch (e) {
+          review.value.error = "No se pudo leer el documento.";
+        }
+        review.value.cargando = false;
+      };
+      const approve = async () => {
+        busy.value = true;
+        try {
+          const data = await post("api/approve", { etapa: review.value.etapa, nota: review.value.nota });
+          review.value = null;
+          notify(data.mensaje + ". Haz commit para que quede en el repo.");
+        } catch (e) {
+          review.value.error = e.message;
+        } finally {
+          busy.value = false;
+        }
+      };
+
+      const startDecision = (id, decision) => {
+        deciding.value = { id, decision, motivo: "", error: "" };
+        Vue.nextTick(() => { const el = document.getElementById("motivo"); if (el) el.focus(); });
+      };
+      const decide = async () => {
+        if (!deciding.value.motivo.trim()) { deciding.value.error = "Escribe el motivo: queda en el registro de la historia."; return; }
+        busy.value = true;
+        try {
+          const data = await post("api/decide", { id: deciding.value.id, decision: deciding.value.decision, motivo: deciding.value.motivo });
+          deciding.value = null;
+          notify(data.mensaje);
+        } catch (e) {
+          deciding.value.error = e.message;
+        } finally {
+          busy.value = false;
+        }
+      };
+
       const onKey = (e) => {
-        if (e.key === "Escape") selectedId.value = "";
+        if (e.key === "Escape") {
+          if (review.value) { review.value = null; return; }
+          if (deciding.value) { deciding.value = null; return; }
+          selectedId.value = "";
+        }
         if (e.key === "/" && document.activeElement.tagName !== "INPUT") {
           e.preventDefault();
           const el = document.getElementById("buscar");
@@ -175,6 +252,8 @@
             return { icon: "shield", tone: "bad", title: HOOKS[e.hook] || e.hook, reason: e.motivo };
           case "gate":
             return { icon: "alert", tone: "bad", title: HOOKS.gate, reason: e.motivo };
+          case "decision":
+            return { icon: "check", tone: "", title: `${e.por} decidió: ${(DECISIONS[e.decision] || { label: e.decision }).label.toLowerCase()}`, reason: e.motivo };
           case "corrida":
             return {
               icon: "bolt", tone: "run", title: "Corrida del agente",
@@ -185,11 +264,14 @@
         }
       };
 
-      const meter = (h) => [1, 2, 3].map((n) => (n <= h.intentos ? (h.pasa && n === h.intentos ? "ok" : "used") : ""));
+      const meter = (h) => Array.from({ length: Math.max(h.tope || 3, h.intentos) }, (_, i) => i + 1)
+        .map((n) => (n <= h.intentos ? (h.pasa && n === h.intentos ? "ok" : "used") : ""));
+      const planDone = computed(() => state.value ? state.value.planeacion.filter((p) => p.listo && (!p.aprobable || (p.aprobacion && p.aprobacion.estado === "aprobada"))).length : 0);
 
       return {
         state, error, live, view, query, epic, selectedId, selected, now, dark,
-        columns, totals, maxCost, toggleTheme, epicTitle, blocks, stageOf, eventView, meter,
+        columns, totals, maxCost, toggleTheme, epicTitle, blocks, stageOf,
+        toast, busy, review, deciding, openReview, approve, startDecision, decide, planDone, DECISIONS, eventView, meter,
         svg, money, duration, when, ago, STAGES,
       };
     },
@@ -237,6 +319,30 @@
       <div v-if="error" class="notice" role="alert"><span v-html="svg('alert')"></span><span>{{ error }}</span></div>
       <div v-if="state && state.avisos.length" class="notice"><span v-html="svg('alert')"></span><ul><li v-for="a in state.avisos" :key="a">{{ a }}</li></ul></div>
 
+      <section class="plan" v-if="state && view === 'board'" aria-label="Planeación">
+        <div class="plan-head">
+          <div><div class="plan-title">Planeación</div><div class="plan-sub">{{ planDone }} de {{ state.planeacion.length }} pasos completos. Las aprobaciones son tuyas: el agente no puede aprobar.</div></div>
+        </div>
+        <ol class="steps">
+          <li v-for="(p, i) in state.planeacion" :key="p.id" class="step" :class="{ done: p.listo && (!p.aprobable || (p.aprobacion && p.aprobacion.estado === 'aprobada')), wait: p.aprobable && p.listo && (!p.aprobacion || p.aprobacion.estado !== 'aprobada') }">
+            <span class="step-n num">{{ i + 1 }}</span>
+            <div class="step-text">
+              <div class="step-title">{{ p.titulo }}</div>
+              <div class="step-meta">
+                <template v-if="!p.listo">Pendiente</template>
+                <template v-else-if="!p.aprobable">Listo</template>
+                <template v-else-if="p.aprobacion.estado === 'aprobada'">Aprobado por {{ p.aprobacion.por }}</template>
+                <template v-else-if="p.aprobacion.estado === 'vencida'">Cambió después de aprobarlo</template>
+                <template v-else>Espera tu aprobación</template>
+              </div>
+            </div>
+            <button v-if="p.aprobable && p.listo" class="btn" :class="{ primary: p.aprobacion.estado !== 'aprobada' }" @click="openReview(p)">
+              <span v-html="svg('doc', 15)"></span>{{ p.aprobacion.estado === 'aprobada' ? 'Ver' : (p.aprobacion.estado === 'vencida' ? 'Revisar de nuevo' : 'Revisar y aprobar') }}
+            </button>
+          </li>
+        </ol>
+      </section>
+
       <section class="strip" v-if="state" aria-label="Resumen">
         <div class="stat"><div class="stat-label">Historias listas</div><div class="stat-value num">{{ totals.done }} <span class="stat-note">de {{ totals.all }}</span></div></div>
         <div class="stat"><div class="stat-label">Al primer intento</div><div class="stat-value num">{{ totals.firstTry }}</div></div>
@@ -266,9 +372,10 @@
                 <button v-for="h in c.items" :key="h.id" class="card" :class="'s-' + h.etapa" :aria-pressed="selectedId === h.id" @click="selectedId = h.id">
                   <div class="card-top"><span class="id">{{ h.id }}</span><span class="spacer" style="flex:1"></span><span v-if="h.resumen.costo_usd" class="num" style="font-size:12px">{{ money(h.resumen.costo_usd) }}</span></div>
                   <div class="card-title">{{ h.titulo }}</div>
+                  <div v-if="h.estado" class="tag" :class="{ bad: h.estado === 'replanear' }">{{ h.estado === 'replanear' ? 'Para replanear' : 'Descartada' }}</div>
                   <div class="card-foot">
-                    <span class="meter" :class="{ full: h.intentos >= 3 && !h.pasa }" :aria-label="h.intentos + ' de 3 intentos'"><i v-for="(m, i) in meter(h)" :key="i" :class="m"></i></span>
-                    <span class="num">{{ h.intentos }}/3</span>
+                    <span class="meter" :class="{ full: h.intentos >= h.tope && !h.pasa }" :aria-label="h.intentos + ' de ' + h.tope + ' intentos'"><i v-for="(m, i) in meter(h)" :key="i" :class="m"></i></span>
+                    <span class="num">{{ h.intentos }}/{{ h.tope }}</span>
                     <span class="spacer"></span>
                     <span v-if="blocks(h)" class="tag bad" title="Bloqueos de hooks"><span v-html="svg('shield', 12)"></span><span class="num">{{ blocks(h) }}</span></span>
                     <span v-if="h.pr" style="display:inline-flex;gap:4px;align-items:center" :title="'PR ' + h.pr.state"><span v-html="svg('pr', 13)"></span><span class="num">#{{ h.pr.number }}</span></span>
@@ -329,9 +436,31 @@
         <div class="section">
           <h3>Intentos</h3>
           <div style="display:flex;align-items:center;gap:12px">
-            <span class="meter big" :class="{ full: selected.intentos >= 3 && !selected.pasa }"><i v-for="(m, i) in meter(selected)" :key="i" :class="m"></i></span>
-            <span class="num" style="color:var(--muted)">{{ selected.intentos }} de 3{{ selected.pasa ? ', pasó' : '' }}</span>
+            <span class="meter big" :class="{ full: selected.intentos >= selected.tope && !selected.pasa }"><i v-for="(m, i) in meter(selected)" :key="i" :class="m"></i></span>
+            <span class="num" style="color:var(--muted)">{{ selected.intentos }} de {{ selected.tope }}{{ selected.tope > 3 ? ' (con ' + (selected.tope - 3) + ' autorizados)' : '' }}{{ selected.pasa ? ', pasó' : '' }}</span>
           </div>
+        </div>
+
+        <div class="section decision-box" v-if="selected.decisiones.length">
+          <h3>Tu decisión</h3>
+          <p class="decision-why" v-if="selected.estado === 'replanear'">La devolviste al planificador. Cuando los criterios estén corregidos, reactívala.</p>
+          <p class="decision-why" v-else-if="selected.estado === 'descartada'">La descartaste. Puedes reactivarla si vuelve a hacer falta.</p>
+          <p class="decision-why" v-else-if="selected.intentos >= selected.tope">Usó sus {{ selected.tope }} intentos sin pasar. El agente no sigue hasta que decidas.</p>
+          <p class="decision-why" v-else>Puedes sacarla del flujo si el alcance cambió.</p>
+          <div v-if="!deciding || deciding.id !== selected.id" class="decision-actions">
+            <button v-for="d in selected.decisiones" :key="d" class="btn" :class="{ primary: DECISIONS[d].primary }" @click="startDecision(selected.id, d)">{{ DECISIONS[d].label }}</button>
+          </div>
+          <form v-else class="decision-form" @submit.prevent="decide">
+            <div class="decision-name">{{ DECISIONS[deciding.decision].label }}</div>
+            <p class="decision-help">{{ DECISIONS[deciding.decision].help }}</p>
+            <label class="field-label" for="motivo">Motivo</label>
+            <textarea id="motivo" v-model="deciding.motivo" rows="3" class="field" placeholder="Queda en el registro de la historia"></textarea>
+            <div v-if="deciding.error" class="field-error" role="alert">{{ deciding.error }}</div>
+            <div class="decision-actions">
+              <button type="submit" class="btn primary" :disabled="busy">{{ DECISIONS[deciding.decision].label }}</button>
+              <button type="button" class="btn ghost" @click="deciding = null">Cancelar</button>
+            </div>
+          </form>
         </div>
 
         <div class="facts">
@@ -369,6 +498,38 @@
         </div>
       </div>
     </aside>
+  </transition>
+
+  <transition name="fade"><div v-if="review" class="scrim top-scrim" @click="review = null"></div></transition>
+  <transition name="fade">
+    <div v-if="review" class="dialog" role="dialog" aria-modal="true" :aria-label="'Revisar ' + review.titulo">
+      <div class="dialog-head">
+        <div>
+          <h2>{{ review.titulo }}</h2>
+          <div class="plan-sub" v-if="review.aprobacion && review.aprobacion.estado === 'aprobada'">Aprobado por {{ review.aprobacion.por }} el {{ when(review.aprobacion.fecha) }}{{ review.aprobacion.nota ? ': ' + review.aprobacion.nota : '' }}</div>
+          <div class="plan-sub" v-else-if="review.aprobacion && review.aprobacion.estado === 'vencida'">Lo aprobó {{ review.aprobacion.por }}, pero el documento cambió después. Revísalo de nuevo.</div>
+          <div class="plan-sub" v-else>Léelo completo antes de aprobar: lo que apruebas es esta versión exacta.</div>
+        </div>
+        <button class="btn icon ghost" @click="review = null" aria-label="Cerrar" v-html="svg('x')"></button>
+      </div>
+      <div class="dialog-body">
+        <p v-if="review.cargando" class="plan-sub">Cargando…</p>
+        <pre v-else class="doc">{{ review.texto }}</pre>
+      </div>
+      <form v-if="!review.aprobacion || review.aprobacion.estado !== 'aprobada'" class="dialog-foot" @submit.prevent="approve">
+        <label class="field-label" for="nota">Nota (opcional)</label>
+        <input id="nota" v-model="review.nota" class="field" placeholder="Por ejemplo: alcance acotado a la fase 1">
+        <div v-if="review.error" class="field-error" role="alert">{{ review.error }}</div>
+        <div class="decision-actions">
+          <button type="submit" class="btn primary" :disabled="busy || review.cargando || !review.texto">Aprobar {{ review.titulo }}</button>
+          <button type="button" class="btn ghost" @click="review = null">Cancelar</button>
+        </div>
+      </form>
+    </div>
+  </transition>
+
+  <transition name="fade">
+    <div v-if="toast" class="toast" :class="toast.tone" role="status"><span v-html="svg('check', 15)"></span>{{ toast.text }}</div>
   </transition>
 </div>`,
   };

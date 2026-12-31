@@ -39,6 +39,8 @@ func TestParse(t *testing.T) {
 		{"bloqueo sin hook", `{"fecha":"2026-12-31T10:00:00Z","tipo":"bloqueo"}`, 0, "necesita el hook"},
 		{"costo negativo", `{"fecha":"2026-12-31T10:00:00Z","tipo":"corrida","costo_usd":-1}`, 0, "negativos"},
 		{"sin fecha", `{"tipo":"corrida"}`, 0, "falta la fecha"},
+		{"decisión completa", `{"fecha":"2026-12-31T10:00:00Z","historia":"EP-01-H1","tipo":"decision","decision":"replanear","motivo":"m","por":"Juan"}`, 1, ""},
+		{"decisión sin motivo", `{"fecha":"2026-12-31T10:00:00Z","tipo":"decision","decision":"replanear","por":"Juan"}`, 0, "necesita la decisión, el motivo"},
 		{"error en la segunda línea", `{"fecha":"2026-12-31T10:00:00Z","tipo":"corrida"}
 no es json`, 0, "línea 2"},
 	}

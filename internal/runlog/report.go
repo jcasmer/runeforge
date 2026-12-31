@@ -16,6 +16,7 @@ type StoryReport struct {
 	Pasa       bool           `json:"pasa"`
 	Bloqueos   map[string]int `json:"bloqueos"`
 	Gates      int            `json:"gates"`
+	Decisiones int            `json:"decisiones"`
 	Corridas   int            `json:"corridas"`
 	CostoUSD   float64        `json:"costo_usd"`
 	DuracionMS int64          `json:"duracion_ms"`
@@ -61,6 +62,8 @@ func Summarize(events []Event) Report {
 			r.Bloqueos[e.Hook]++
 		case TipoGate:
 			r.Gates++
+		case TipoDecision:
+			r.Decisiones++
 		case TipoCorrida:
 			r.Corridas++
 			r.CostoUSD += e.CostoUSD
@@ -74,6 +77,7 @@ func Summarize(events []Event) Report {
 		rep.Historias = append(rep.Historias, *r)
 		rep.Total.Intentos += r.Intentos
 		rep.Total.Gates += r.Gates
+		rep.Total.Decisiones += r.Decisiones
 		rep.Total.Corridas += r.Corridas
 		rep.Total.CostoUSD += r.CostoUSD
 		rep.Total.DuracionMS += r.DuracionMS

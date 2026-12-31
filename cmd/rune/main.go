@@ -17,6 +17,7 @@ import (
 
 	"github.com/jcasmer/runeforge"
 	"github.com/jcasmer/runeforge/internal/hook"
+	"github.com/jcasmer/runeforge/internal/human"
 	"github.com/jcasmer/runeforge/internal/runlog"
 	"github.com/jcasmer/runeforge/internal/spec"
 	"github.com/jcasmer/runeforge/internal/studio"
@@ -30,8 +31,12 @@ Comandos:
   doctor                     comprueba que el proyecto esté listo para el flujo
   validate                   valida épicas, historias y project.yaml de una carpeta .rune
   story mark <id> -pasa=...  registra el resultado de un intento de una historia
-  story status <id>          0 si pasó, 1 si está pendiente, 3 si llegó al tope
+  story status <id>          0 pasó, 1 pendiente, 3 tope, 4 replanear, 5 descartada
   story id -issue|-branch    saca el id de la historia de un issue o de una rama
+  story decide <id> <decisión> -motivo "…"
+                             decide sobre una historia: otro-intento, replanear, descartar, reactivar
+  approve <prd|arquitectura> aprueba la versión actual del documento
+  approval status <etapa>    0 aprobada, 1 falta, 3 venció porque el documento cambió
   cover -min <N> <perfil>    falla si la cobertura de un perfil de Go queda bajo N
   cover -base <b> <perfil>   falla si la cobertura baja respecto al perfil base
   review check <archivo>     lee el veredicto de una revisión: 0 aprobada, 1 con hallazgos
@@ -67,6 +72,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cover(args[1:], stdout, stderr)
 	case "review":
 		return review(args[1:], stdout, stderr)
+	case "approve":
+		return approveCmd(args[1:], stdout, stderr)
+	case "approval":
+		return approvalCmd(args[1:], stdout, stderr)
 	case "report":
 		return runReport(args[1:], stdout, stderr)
 	case "log":
@@ -190,7 +199,7 @@ func report(checks []spec.Check, w io.Writer) int {
 }
 
 func story(args []string, stdout, stderr io.Writer) int {
-	const usageStory = "Uso: rune story mark <id> -pasa=true|false | rune story status <id> | rune story id -issue <archivo> | -branch <rama>\n"
+	const usageStory = "Uso: rune story mark <id> -pasa=true|false | rune story status <id> | rune story id -issue <archivo> | -branch <rama> | rune story decide <id> <decisión> -motivo \"…\"\n"
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stderr, usageStory)
 		return 2
@@ -202,6 +211,8 @@ func story(args []string, stdout, stderr io.Writer) int {
 		return storyStatus(args[1:], stdout, stderr)
 	case "id":
 		return storyID(args[1:], stdout, stderr)
+	case "decide":
+		return storyDecide(args[1:], stdout, stderr)
 	default:
 		_, _ = fmt.Fprint(stderr, usageStory)
 		return 2
@@ -264,10 +275,16 @@ func storyStatus(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "%s: pasó en %d intento(s)\n", s.ID, s.Intentos)
 		return 0
 	case spec.StoryExhausted:
-		_, _ = fmt.Fprintf(stdout, "%s: llegó al tope de %d intentos sin pasar\n", s.ID, spec.MaxIntentos)
+		_, _ = fmt.Fprintf(stdout, "%s: llegó al tope de %d intentos sin pasar\n", s.ID, s.Tope())
 		return 3
+	case spec.StoryReplan:
+		_, _ = fmt.Fprintf(stdout, "%s: devuelta al planificador por una persona\n", s.ID)
+		return 4
+	case spec.StoryDiscarded:
+		_, _ = fmt.Fprintf(stdout, "%s: descartada por una persona\n", s.ID)
+		return 5
 	default:
-		_, _ = fmt.Fprintf(stdout, "%s: pendiente, %d de %d intentos usados\n", s.ID, s.Intentos, spec.MaxIntentos)
+		_, _ = fmt.Fprintf(stdout, "%s: pendiente, %d de %d intentos usados\n", s.ID, s.Intentos, s.Tope())
 		return 1
 	}
 }
@@ -488,11 +505,21 @@ func newUIServer(addr, root string) (*http.Server, error) {
 	if _, err := exec.LookPath("gh"); err == nil {
 		opts.GH = runCmd("gh")
 	}
-	return &http.Server{
-		Addr:              addr,
-		Handler:           studio.Server{Build: func() (studio.State, error) { return studio.Build(opts) }, Files: studio.Web()}.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
-	}, nil
+	token, err := studio.NewToken()
+	if err != nil {
+		return nil, err
+	}
+	handler := studio.Server{
+		Build:   func() (studio.State, error) { return studio.Build(opts) },
+		Files:   studio.Web(),
+		RuneDir: filepath.Join(root, ".rune"),
+		Token:   token,
+		Who:     func() string { return human.Who(root) },
+		Decide: func(id, decision, motivo, por string) (string, error) {
+			return studio.DecideOnStoryBranch(opts, id, decision, motivo, por)
+		},
+	}.Handler()
+	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}, nil
 }
 
 // runCmd devuelve un studio.Runner que ejecuta name con los argumentos dados.
@@ -502,5 +529,100 @@ func runCmd(name string) studio.Runner {
 		cmd.Dir = dir
 		out, err := cmd.Output()
 		return string(out), err
+	}
+}
+
+func storyDecide(args []string, stdout, stderr io.Writer) int {
+	const usage = "Uso: rune story decide <id> <otro-intento|replanear|descartar|reactivar> -motivo \"…\" [-por nombre] [-file .rune/stories.json]\n"
+	if len(args) < 2 {
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
+	}
+	id, decision := args[0], args[1]
+	fs := flag.NewFlagSet("story decide", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	motivo := fs.String("motivo", "", "por qué se toma la decisión (obligatorio)")
+	por := fs.String("por", "", "quién decide (por defecto, user.name de git)")
+	file := fs.String("file", filepath.Join(".rune", "stories.json"), "archivo de historias")
+	if err := fs.Parse(args[2:]); err != nil {
+		return 2
+	}
+	runeDir := filepath.Dir(*file)
+	who := *por
+	if who == "" {
+		who = human.Who(filepath.Dir(runeDir))
+	}
+	s, err := human.Decide(runeDir, id, decision, *motivo, who)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stdout, "%s: %s (intentos %d de %d%s)\n", s.ID, decision, s.Intentos, s.Tope(), estadoTexto(s.Estado))
+	return 0
+}
+
+func estadoTexto(estado string) string {
+	if estado == "" {
+		return ""
+	}
+	return ", " + estado
+}
+
+func approveCmd(args []string, stdout, stderr io.Writer) int {
+	const usage = "Uso: rune approve <prd|arquitectura> [-nota \"…\"] [-por nombre] [-dir .rune]\n"
+	if len(args) < 1 {
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
+	}
+	etapa := args[0]
+	fs := flag.NewFlagSet("approve", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	nota := fs.String("nota", "", "comentario de la aprobación")
+	por := fs.String("por", "", "quién aprueba (por defecto, user.name de git)")
+	dir := fs.String("dir", ".rune", "carpeta .rune del proyecto")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	who := *por
+	if who == "" {
+		who = human.Who(filepath.Dir(*dir))
+	}
+	a, err := human.Approve(*dir, etapa, who, *nota)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stdout, "%s aprobado por %s (%s, %s)\n", etapa, a.Por, a.Archivo, a.SHA256[:12])
+	return 0
+}
+
+func approvalCmd(args []string, stdout, stderr io.Writer) int {
+	const usage = "Uso: rune approval status <prd|arquitectura> [-dir .rune]\n"
+	if len(args) < 2 || args[0] != "status" {
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
+	}
+	etapa := args[1]
+	fs := flag.NewFlagSet("approval status", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dir := fs.String("dir", ".rune", "carpeta .rune del proyecto")
+	if err := fs.Parse(args[2:]); err != nil {
+		return 2
+	}
+	a, st, err := spec.ApprovalStatus(*dir, etapa)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	switch st {
+	case spec.ApprovalApproved:
+		_, _ = fmt.Fprintf(stdout, "%s: aprobado por %s el %s\n", etapa, a.Por, a.Fecha.Format("2006-01-02 15:04"))
+		return 0
+	case spec.ApprovalStale:
+		_, _ = fmt.Fprintf(stdout, "%s: la aprobación de %s venció porque %s cambió después; hay que aprobarlo de nuevo\n", etapa, a.Por, a.Archivo)
+		return 3
+	default:
+		_, _ = fmt.Fprintf(stdout, "%s: falta la aprobación\n", etapa)
+		return 1
 	}
 }

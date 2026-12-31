@@ -14,7 +14,7 @@ Plantilla de revisión: `${CLAUDE_PLUGIN_ROOT}/templates/review.md`
 ## Antes de empezar
 0. Ejecuta `rune doctor`. Si algo falta, detente y muestra qué instalar: una historia no empieza con el entorno roto.
 1. Lee la historia en `.rune/stories.json` y su épica en `.rune/epics/`. Si no existe, o ya tiene `pasa: true`, detente y dilo.
-2. Si `intentos` ya es 3, detente: la historia necesita una decisión humana.
+2. Corre `rune story status <id>`. Sigue solo si sale con 1 (pendiente). Con 3 llegó a su tope, con 4 una persona la devolvió al planificador y con 5 la descartó: detente y dilo. Solo una persona amplía el tope o la reactiva, con `rune story decide` o desde Runeforge Studio; tú no puedes.
 3. Crea o usa la rama `feat/<id de la historia en minúsculas>`. Nunca trabajes en `main`.
 4. Si recibiste un archivo de hallazgos, es un reintento que viene de GitHub (falló el CI o la revisión del PR):
    - No repitas QA: busca el commit de las pruebas con `git log --oneline --grep "test: pruebas de <id>"` y usa su hash.
@@ -31,7 +31,7 @@ Plantilla de revisión: `${CLAUDE_PLUGIN_ROOT}/templates/review.md`
 
 ## Resultado
 - Si las pruebas pasan y el tech lead aprueba: ejecuta `rune story mark <id> -pasa=true` y haz commit en la rama.
-- Si algo falla: ejecuta `rune story mark <id> -pasa=false` y vuelve al paso 3 con la salida de las pruebas o los hallazgos bloqueantes. Si el comando responde con el código 3, se llegó al tope de intentos: detente y resume qué bloquea.
+- Si algo falla: ejecuta `rune story mark <id> -pasa=false` y vuelve al paso 3 con la salida de las pruebas o los hallazgos bloqueantes. Si el comando responde con el código 3, se llegó al tope de intentos: detente y resume qué bloquea, para que una persona decida si da otro intento, replanea o descarta.
 
 Nunca edites `stories.json` a mano (el hook `guard-edit` lo bloquea): `rune story mark` es la única forma de cambiar `pasa` e `intentos`, y valida el archivo antes de escribirlo.
 

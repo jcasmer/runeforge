@@ -52,17 +52,38 @@ type PR struct {
 
 // StoryView es una historia con todo lo que el panel muestra de ella.
 type StoryView struct {
-	ID        string             `json:"id"`
-	Epica     string             `json:"epica"`
-	Titulo    string             `json:"titulo"`
-	Criterios []string           `json:"criterios"`
-	Pasa      bool               `json:"pasa"`
-	Intentos  int                `json:"intentos"`
-	Stage     Stage              `json:"etapa"`
-	Branch    string             `json:"rama,omitempty"`
-	PR        *PR                `json:"pr,omitempty"`
-	Eventos   []runlog.Event     `json:"eventos"`
-	Resumen   runlog.StoryReport `json:"resumen"`
+	ID         string             `json:"id"`
+	Epica      string             `json:"epica"`
+	Titulo     string             `json:"titulo"`
+	Criterios  []string           `json:"criterios"`
+	Pasa       bool               `json:"pasa"`
+	Intentos   int                `json:"intentos"`
+	Tope       int                `json:"tope"`
+	Estado     string             `json:"estado,omitempty"`
+	Decisiones []string           `json:"decisiones"`
+	Stage      Stage              `json:"etapa"`
+	Branch     string             `json:"rama,omitempty"`
+	PR         *PR                `json:"pr,omitempty"`
+	Eventos    []runlog.Event     `json:"eventos"`
+	Resumen    runlog.StoryReport `json:"resumen"`
+}
+
+// PlanStep es un paso de la planeación de /rune:feature.
+type PlanStep struct {
+	ID         string        `json:"id"`
+	Titulo     string        `json:"titulo"`
+	Archivo    string        `json:"archivo"`
+	Listo      bool          `json:"listo"`
+	Aprobable  bool          `json:"aprobable"`
+	Aprobacion *ApprovalView `json:"aprobacion,omitempty"`
+}
+
+// ApprovalView es el estado de la aprobación de una etapa.
+type ApprovalView struct {
+	Estado string    `json:"estado"` // aprobada, vencida o falta
+	Por    string    `json:"por,omitempty"`
+	Fecha  time.Time `json:"fecha,omitempty"`
+	Nota   string    `json:"nota,omitempty"`
 }
 
 // EpicView es una épica para el tablero.
@@ -75,6 +96,7 @@ type EpicView struct {
 type State struct {
 	Proyecto    string        `json:"proyecto"`
 	RamaActual  string        `json:"rama_actual,omitempty"`
+	Planeacion  []PlanStep    `json:"planeacion"`
 	Epicas      []EpicView    `json:"epicas"`
 	Historias   []StoryView   `json:"historias"`
 	Etapas      []Stage       `json:"etapas"`
@@ -82,6 +104,7 @@ type State struct {
 	GitHub      bool          `json:"github"`
 	Avisos      []string      `json:"avisos"`
 	Actualizado time.Time     `json:"actualizado"`
+	Token       string        `json:"token,omitempty"` // lo pone el servidor para las acciones
 }
 
 // Options configura Build.
@@ -108,6 +131,7 @@ func Build(o Options) (State, error) {
 		Actualizado: now().UTC(),
 	}
 	runeDir := filepath.Join(o.Root, ".rune")
+	st.Planeacion = planning(runeDir, &st.Avisos)
 
 	data, err := os.ReadFile(filepath.Join(runeDir, "stories.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -140,18 +164,24 @@ func Build(o Options) (State, error) {
 
 	var all []runlog.Event
 	for _, s := range stories {
-		v := StoryView{ID: s.ID, Epica: s.Epica, Titulo: s.Titulo, Criterios: s.Criterios, Pasa: s.Pasa, Intentos: s.Intentos, Eventos: []runlog.Event{}}
+		if !spec.ValidStoryID(s.ID) {
+			st.Avisos = append(st.Avisos, fmt.Sprintf("stories.json: id %q inválido; la historia se omite", s.ID))
+			continue
+		}
+		v := StoryView{ID: s.ID, Epica: s.Epica, Titulo: s.Titulo, Criterios: s.Criterios, Eventos: []runlog.Event{}}
 		branch := "feat/" + strings.ToLower(s.ID)
 		ref, hasBranch := branches[branch]
 		if hasBranch {
 			v.Branch = ref
 			if fresh, ok := storyFromBranch(o, runeDir, ref, branch == st.RamaActual, s.ID, &st.Avisos); ok {
-				v.Pasa, v.Intentos = fresh.Pasa, fresh.Intentos
+				s = fresh
 			}
 			v.Eventos = eventsFromBranch(o, runeDir, ref, branch == st.RamaActual, s.ID, &st.Avisos)
 		}
+		v.Pasa, v.Intentos, v.Tope, v.Estado = s.Pasa, s.Intentos, s.Tope(), s.Estado
+		v.Decisiones = decisionsFor(s)
 		v.PR = prs[branch]
-		v.Stage = stageOf(v.Pasa, v.Intentos, hasBranch, v.PR)
+		v.Stage = stageOf(s, hasBranch, v.PR)
 		all = append(all, v.Eventos...)
 		st.Historias = append(st.Historias, v)
 	}
@@ -181,20 +211,77 @@ func Build(o Options) (State, error) {
 }
 
 // stageOf decide la columna de una historia. El orden importa: una historia
-// que pasó está lista aunque tenga un PR abierto.
-func stageOf(pasa bool, intentos int, hasBranch bool, pr *PR) Stage {
+// que pasó está lista aunque tenga un PR abierto. Una descartada se cierra
+// con las listas; una para replanear espera una decisión.
+func stageOf(s spec.Story, hasBranch bool, pr *PR) Stage {
 	switch {
-	case pasa || (pr != nil && pr.State == "MERGED"):
+	case s.Pasa || (pr != nil && pr.State == "MERGED") || s.Estado == spec.EstadoDescartada:
 		return StageDone
-	case intentos >= spec.MaxIntentos || (pr != nil && pr.Decision):
+	case s.Estado == spec.EstadoReplanear || s.Intentos >= s.Tope() || (pr != nil && pr.Decision):
 		return StageDecision
 	case pr != nil && pr.State == "OPEN":
 		return StageReview
-	case hasBranch || intentos > 0:
+	case hasBranch || s.Intentos > 0:
 		return StageWorking
 	default:
 		return StagePending
 	}
+}
+
+// decisionsFor dice qué decisiones admite la historia, con las mismas reglas
+// que spec.DecideStory, para que el panel solo ofrezca lo que se puede hacer.
+func decisionsFor(s spec.Story) []string {
+	switch {
+	case s.Pasa:
+		return []string{}
+	case s.Estado == spec.EstadoReplanear:
+		return []string{spec.DecisionReactivar, spec.DecisionDescartar}
+	case s.Estado == spec.EstadoDescartada:
+		return []string{spec.DecisionReactivar}
+	case s.Intentos >= s.Tope():
+		d := []string{}
+		if s.Extra < spec.MaxExtra {
+			d = append(d, spec.DecisionOtroIntento)
+		}
+		return append(d, spec.DecisionReplanear, spec.DecisionDescartar)
+	default:
+		return []string{spec.DecisionReplanear, spec.DecisionDescartar}
+	}
+}
+
+// planning arma los pasos de /rune:feature y el estado de sus aprobaciones.
+func planning(runeDir string, avisos *[]string) []PlanStep {
+	exists := func(rel string) bool {
+		info, err := os.Stat(filepath.Join(runeDir, rel))
+		return err == nil && (info.IsDir() || info.Size() > 0)
+	}
+	epics, _ := filepath.Glob(filepath.Join(runeDir, "epics", "*.md"))
+	steps := []PlanStep{
+		{ID: "contexto", Titulo: "Contexto", Archivo: "context.md", Listo: exists("context.md")},
+		{ID: "prd", Titulo: "PRD", Archivo: "prd.md", Listo: exists("prd.md"), Aprobable: true},
+		{ID: "arquitectura", Titulo: "Arquitectura", Archivo: "architecture.md", Listo: exists("architecture.md"), Aprobable: true},
+		{ID: "epicas", Titulo: "Épicas", Archivo: "epics/", Listo: len(epics) > 0},
+		{ID: "historias", Titulo: "Historias", Archivo: "stories.json", Listo: exists("stories.json")},
+	}
+	for i := range steps {
+		if !steps[i].Aprobable {
+			continue
+		}
+		a, state, err := spec.ApprovalStatus(runeDir, steps[i].ID)
+		if err != nil {
+			*avisos = append(*avisos, err.Error())
+			continue
+		}
+		view := &ApprovalView{Estado: "falta"}
+		switch state {
+		case spec.ApprovalApproved:
+			view = &ApprovalView{Estado: "aprobada", Por: a.Por, Fecha: a.Fecha, Nota: a.Nota}
+		case spec.ApprovalStale:
+			view = &ApprovalView{Estado: "vencida", Por: a.Por, Fecha: a.Fecha, Nota: a.Nota}
+		}
+		steps[i].Aprobacion = view
+	}
+	return steps
 }
 
 // storyBranches devuelve las ramas feat/... por nombre corto. Si existe la

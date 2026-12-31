@@ -21,10 +21,11 @@ import (
 
 // Tipos de evento.
 const (
-	TipoIntento = "intento" // rune story mark
-	TipoBloqueo = "bloqueo" // un hook bloqueó una acción
-	TipoGate    = "gate"    // gate no dejó terminar al desarrollador
-	TipoCorrida = "corrida" // una corrida del agente, con costo y duración
+	TipoIntento  = "intento"  // rune story mark
+	TipoBloqueo  = "bloqueo"  // un hook bloqueó una acción
+	TipoGate     = "gate"     // gate no dejó terminar al desarrollador
+	TipoCorrida  = "corrida"  // una corrida del agente, con costo y duración
+	TipoDecision = "decision" // una persona decidió sobre la historia
 )
 
 // General es el archivo de los eventos que no son de una historia.
@@ -45,9 +46,11 @@ type Event struct {
 	CostoUSD   float64   `json:"costo_usd,omitempty"`
 	DuracionMS int64     `json:"duracion_ms,omitempty"`
 	Turnos     int       `json:"turnos,omitempty"`
+	Decision   string    `json:"decision,omitempty"`
+	Por        string    `json:"por,omitempty"`
 }
 
-var tipos = map[string]bool{TipoIntento: true, TipoBloqueo: true, TipoGate: true, TipoCorrida: true}
+var tipos = map[string]bool{TipoIntento: true, TipoBloqueo: true, TipoGate: true, TipoCorrida: true, TipoDecision: true}
 
 // Validate revisa que el evento tenga lo que su tipo exige.
 func (e Event) Validate() error {
@@ -60,6 +63,8 @@ func (e Event) Validate() error {
 		return errors.New("un intento necesita pasa e intento")
 	case (e.Tipo == TipoBloqueo || e.Tipo == TipoGate) && e.Hook == "":
 		return errors.New("un bloqueo necesita el hook")
+	case e.Tipo == TipoDecision && (e.Decision == "" || e.Motivo == "" || e.Por == ""):
+		return errors.New("una decisión necesita la decisión, el motivo y quién la tomó")
 	case e.CostoUSD < 0 || e.DuracionMS < 0 || e.Turnos < 0:
 		return errors.New("costo, duración y turnos no pueden ser negativos")
 	}
