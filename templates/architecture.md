@@ -16,6 +16,14 @@ El enfoque elegido, en un párrafo.
 
 Modelos, contratos de API, eventos o migraciones que se agregan o cambian.
 
+## Skills que aplican
+
+Las skills del catálogo que el arquitecto leyó para este diseño, con una línea de por qué. El planificador parte de esta lista para asignar skills a cada épica.
+
+| Skill | Por qué aplica |
+| --- | --- |
+| | |
+
 ## Alternativas descartadas
 
 | Alternativa | Por qué no |

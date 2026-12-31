@@ -133,6 +133,7 @@ func TestValidateDir(t *testing.T) {
 	skills := t.TempDir()
 	mustWrite(t, filepath.Join(skills, "go-hexagonal", "SKILL.md"), "---\nname: go-hexagonal\n---\n")
 	mustWrite(t, filepath.Join(skills, "go-testing", "SKILL.md"), "---\nname: go-testing\n---\n")
+	mustWrite(t, filepath.Join(skills, "status", "SKILL.md"), "---\nname: status\ndisable-model-invocation: true\n---\n")
 
 	stories := `{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`
 
@@ -145,6 +146,9 @@ func TestValidateDir(t *testing.T) {
 		{"sin historias todavía", map[string]string{"epics/EP-01.md": validEpic}, ""},
 		{"sin épicas", map[string]string{"stories.json": stories}, "no hay épicas"},
 		{"nombre de archivo distinto al id", map[string]string{"epics/otra.md": validEpic}, "debería llamarse EP-01.md"},
+		{"skill de flujo asignada a una épica", map[string]string{
+			"epics/EP-01.md": strings.Replace(validEpic, "skills: [go-hexagonal, go-testing]", "skills: [status]", 1),
+		}, `skill "status" no existe en el catálogo`},
 		{"historia de épica inexistente", map[string]string{
 			"epics/EP-01.md": validEpic,
 			"stories.json":   strings.ReplaceAll(stories, "EP-01", "EP-02"),

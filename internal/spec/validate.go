@@ -8,8 +8,10 @@ import (
 	"sort"
 )
 
-// LoadSkillCatalog devuelve los nombres de las skills disponibles: cada
-// subcarpeta de dir que tenga un SKILL.md.
+// LoadSkillCatalog devuelve los nombres de las skills que una épica puede
+// asignar: cada subcarpeta de dir con un SKILL.md, menos las skills de flujo
+// (las que tienen disable-model-invocation: true, como status o feature).
+// Una épica asigna conocimiento, no comandos.
 func LoadSkillCatalog(dir string) (map[string]bool, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -20,11 +22,33 @@ func LoadSkillCatalog(dir string) (map[string]bool, error) {
 		if !e.IsDir() {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(dir, e.Name(), "SKILL.md")); err == nil {
+		path := filepath.Join(dir, e.Name(), "SKILL.md")
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		workflow, err := IsWorkflowSkill(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if !workflow {
 			catalog[e.Name()] = true
 		}
 	}
 	return catalog, nil
+}
+
+// IsWorkflowSkill dice si una skill es un comando de flujo: solo se ejecuta
+// cuando la persona la llama, nunca por decisión del modelo.
+func IsWorkflowSkill(skillMD []byte) (bool, error) {
+	fields, _, err := parseFrontmatter(skillMD)
+	if err != nil {
+		return false, err
+	}
+	return fields["disable-model-invocation"].Scalar == "true", nil
 }
 
 // ValidateDir valida una carpeta .runeforge: sus épicas en epics/*.md y, si
