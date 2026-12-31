@@ -395,7 +395,7 @@ func TestApproveAndDecideCLI(t *testing.T) {
 		{"status con tope ampliado", []string{"story", "status", "EP-01-H1", "-file", stories}, 1, "3 de 4"},
 		{"replanear", []string{"story", "decide", "EP-01-H2", "replanear", "-motivo", "criterios ambiguos", "-por", "Juan", "-file", stories}, 0, "replanear"},
 		{"status replanear", []string{"story", "status", "EP-01-H2", "-file", stories}, 4, "planificador"},
-		{"descartar", []string{"story", "decide", "EP-01-H2", "descartar", "-motivo", "ya no aplica", "-por", "Juan", "-file", stories}, 0, "(descartar)"},
+		{"descartar", []string{"story", "decide", "EP-01-H2", "descartar", "-motivo", "ya no aplica", "-por", "Juan", "-file", stories}, 0, "Estado: descartada."},
 		{"status descartada", []string{"story", "status", "EP-01-H2", "-file", stories}, 5, "descartada"},
 		{"decidir sin motivo", []string{"story", "decide", "EP-01-H1", "replanear", "-file", stories}, 1, "motivo"},
 		{"decide sin decisión", []string{"story", "decide", "EP-01-H1"}, 2, "Uso"},

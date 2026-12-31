@@ -135,7 +135,7 @@ Un panel local para ver el flujo: cada historia en su etapa (*pendiente*, *en cu
 Desde el panel también tomas las decisiones que son tuyas:
 
 - **Aprobar el PRD y la arquitectura**, después de leerlos ahí mismo. La aprobación guarda la huella del documento: si cambia, vence y hay que aprobar de nuevo.
-- **Volver a un checkpoint.** `/rune:historia` marca un punto cuando QA termina y en cada intento. Desde la línea de tiempo de la historia puedes volver a cualquiera: los archivos quedan como estaban, con un commit nuevo. El registro y los intentos usados se conservan, así que volver no regala intentos.
+- **Volver a un checkpoint.** `/rune:historia` marca un punto cuando QA termina y en cada intento. Desde la línea de tiempo de la historia puedes volver a cualquiera: los archivos quedan como estaban, con un commit nuevo. El registro y los intentos usados se conservan, así que volver no regala intentos. Vuelve todo el árbol menos `.rune/`, incluidos archivos ajenos a la historia (por ejemplo, lo que entró con un merge de la base después del checkpoint). Si tienes cambios sin commit, primero haz commit o `git stash`.
 - **Retomar otro día.** El estado vive en el repo; el panel te muestra el comando para seguir cada historia, y `/rune:historia` sigue desde la implementación si QA ya escribió las pruebas.
 - **Decidir sobre una historia** que llegó al tope o que quieres sacar del flujo: *dar un intento más*, *devolver al planificador*, *descartar* o *reactivar*, siempre con un motivo que queda en el registro. La decisión se guarda como un commit tuyo en la rama de la historia; el push lo haces tú.
 

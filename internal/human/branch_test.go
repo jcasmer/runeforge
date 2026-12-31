@@ -160,9 +160,9 @@ func TestDecideOnRemoteOnlyBranch(t *testing.T) {
 			t.Fatalf("%v %s", err, out)
 		}
 	}
-	msg, err := DecideOnBranch(root, git, "EP-01-H1", "replanear", "alcance nuevo", "Juan")
-	if err != nil || !strings.Contains(msg, "commit en feat/ep-01-h1") {
-		t.Fatalf("%q %v", msg, err)
+	msg, story, err := DecideOnBranch(root, git, "EP-01-H1", "replanear", "alcance nuevo", "Juan")
+	if err != nil || !strings.Contains(msg, "commit en feat/ep-01-h1") || story.Estado != "replanear" {
+		t.Fatalf("%q %+v %v", msg, story, err)
 	}
 	if out, _ := git(root, "show", "feat/ep-01-h1:.rune/stories.json"); !strings.Contains(out, `"estado": "replanear"`) {
 		t.Fatalf("se crea la rama local desde origin con la decisión:\n%s", out)
@@ -201,7 +201,7 @@ func TestOnStoryBranchBusy(t *testing.T) {
 	if out, err := git(root, "worktree", "add", "--quiet", other, "feat/ep-01-h1"); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	_, err := DecideOnBranch(root, git, "EP-01-H1", "replanear", "m", "Juan")
+	_, _, err := DecideOnBranch(root, git, "EP-01-H1", "replanear", "m", "Juan")
 	if err == nil || !strings.Contains(err.Error(), "abierta en otra carpeta") {
 		t.Fatalf("si la rama está abierta en otro worktree se explica: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestOnStoryBranchBusy(t *testing.T) {
 
 func TestOnStoryBranchApplyError(t *testing.T) {
 	root, git := repo(t)
-	_, err := DecideOnBranch(root, git, "EP-01-H1", "reactivar", "m", "Juan")
+	_, _, err := DecideOnBranch(root, git, "EP-01-H1", "reactivar", "m", "Juan")
 	if err == nil || !strings.Contains(err.Error(), "ya está en el flujo") {
 		t.Fatalf("el error de la acción llega a la persona: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestOnStoryBranchCommitFails(t *testing.T) {
 	if err := os.Chmod(hook, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := DecideOnBranch(root, git, "EP-01-H1", "replanear", "m", "Juan"); err == nil || !strings.Contains(err.Error(), "no se pudo hacer el commit") {
+	if _, _, err := DecideOnBranch(root, git, "EP-01-H1", "replanear", "m", "Juan"); err == nil || !strings.Contains(err.Error(), "no se pudo hacer el commit") {
 		t.Fatalf("un commit rechazado se explica: %v", err)
 	}
 }
@@ -307,5 +307,21 @@ func TestRestoreInvalidID(t *testing.T) {
 	root, git := repo(t)
 	if _, err := Restore(root, git, "../EP-01-H1", "pruebas", "volver", "Juan"); err == nil || !strings.Contains(err.Error(), "inválido") {
 		t.Fatalf("id inválido: %v", err)
+	}
+}
+
+func TestOnStoryBranchProtectedWarning(t *testing.T) {
+	root, git := repo(t)
+	// EP-01-H2 no tiene rama: la acción cae en la copia de trabajo, en main.
+	msg, err := OnStoryBranch(root, git, "EP-01-H2", "m", func(string) error { return nil })
+	if err != nil || !strings.Contains(msg, "main es una rama protegida") {
+		t.Fatalf("en una rama protegida se avisa: %q %v", msg, err)
+	}
+	write(t, filepath.Join(root, ".rune", "project.yaml"), "test: go test ./...\nramas_protegidas: [develop]\n")
+	if msg, _ := OnStoryBranch(root, git, "EP-01-H2", "m", func(string) error { return nil }); strings.Contains(msg, "protegida") {
+		t.Fatalf("project.yaml decide cuáles son protegidas: %q", msg)
+	}
+	if isProtected(root, "") {
+		t.Fatal("sin rama no hay aviso")
 	}
 }
