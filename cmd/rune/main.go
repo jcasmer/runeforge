@@ -532,11 +532,15 @@ func newUIServer(addr, root, config string) (*http.Server, *studio.Hub, error) {
 		return nil, nil, err
 	}
 	hub := &studio.Hub{
-		Files:      studio.Web(),
-		Token:      token,
-		RecentFile: filepath.Join(config, "runeforge", "recientes.json"),
-		Project:    newProjectHandler,
-		Pick:       folderPicker(),
+		Files:   studio.Web(),
+		Token:   token,
+		Project: newProjectHandler,
+		Pick:    folderPicker(),
+	}
+	if filepath.IsAbs(config) {
+		// Sin una carpeta de configuración absoluta no se guardan recientes:
+		// una ruta relativa los dejaría en la carpeta donde se corre rune.
+		hub.RecentFile = filepath.Join(config, "runeforge", "recientes.json")
 	}
 	if studio.IsProject(root) {
 		if err := hub.Open(root); err != nil {

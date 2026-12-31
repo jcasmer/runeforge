@@ -188,7 +188,7 @@ func TestStudioNoWindowAndArgs(t *testing.T) {
 	var out, errOut syncBuf
 	done := make(chan int)
 	go func() {
-		done <- runStudio(ctx, studioOptions{root: root, noWindow: true, fetch: time.Hour}, &out, &errOut)
+		done <- runStudio(ctx, studioOptions{root: root, noWindow: true, fetch: time.Hour, config: t.TempDir()}, &out, &errOut)
 	}()
 	waitURL(t, &out)
 	cancel()
