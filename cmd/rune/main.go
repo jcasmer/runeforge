@@ -24,6 +24,8 @@ Comandos:
   validate                   valida épicas, historias y project.yaml de una carpeta .rune
   story mark <id> -pasa=...  registra el resultado de un intento de una historia
   cover -min <N> <perfil>    falla si la cobertura de un perfil de Go queda bajo N
+  cover -base <b> <perfil>   falla si la cobertura baja respecto al perfil base
+  review check <archivo>     lee el veredicto de una revisión: 0 aprobada, 1 con hallazgos
   hook <nombre>              ejecuta un hook de Claude Code (lee el JSON de stdin)
 `
 
@@ -50,6 +52,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return story(args[1:], stdout, stderr)
 	case "cover":
 		return cover(args[1:], stdout, stderr)
+	case "review":
+		return review(args[1:], stdout, stderr)
 	case "hook":
 		if len(args) != 2 {
 			_, _ = fmt.Fprintf(stderr, "Uso: rune hook <%s>\n", strings.Join(spec.HookNames, "|"))
@@ -167,27 +171,81 @@ func cover(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("cover", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	minimum := fs.Float64("min", 0, "porcentaje mínimo de sentencias cubiertas")
+	base := fs.String("base", "", "perfil de la rama base: falla si la cobertura baja respecto a él")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() != 1 || *minimum <= 0 || *minimum > 100 {
-		_, _ = fmt.Fprint(stderr, "Uso: rune cover -min <1-100> <perfil de go test -coverprofile>\n")
+	if fs.NArg() != 1 || *minimum < 0 || *minimum > 100 || (*minimum == 0 && *base == "") {
+		_, _ = fmt.Fprint(stderr, "Uso: rune cover [-min <1-100>] [-base <perfil base>] <perfil de go test -coverprofile>\n")
 		return 2
 	}
-	data, err := os.ReadFile(fs.Arg(0))
+	pct, err := readCoverage(fs.Arg(0))
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
+
+	ok := true
+	if *minimum > 0 {
+		if pct < *minimum {
+			_, _ = fmt.Fprintf(stderr, "cobertura %.1f%%, bajo el mínimo de %.1f%%\n", pct, *minimum)
+			ok = false
+		} else {
+			_, _ = fmt.Fprintf(stdout, "cobertura %.1f%% (mínimo %.1f%%)\n", pct, *minimum)
+		}
+	}
+	if *base != "" {
+		basePct, err := readCoverage(*base)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		// Se compara con una décima de tolerancia: el redondeo de un
+		// refactor no debe bloquear un PR.
+		if pct < basePct-0.1 {
+			_, _ = fmt.Fprintf(stderr, "la cobertura bajó: %.1f%% en la base, %.1f%% en el cambio\n", basePct, pct)
+			ok = false
+		} else {
+			_, _ = fmt.Fprintf(stdout, "cobertura %.1f%% (base %.1f%%)\n", pct, basePct)
+		}
+	}
+	if !ok {
+		return 1
+	}
+	return 0
+}
+
+func readCoverage(path string) (float64, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
 	pct, err := spec.GoCoverage(data)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%s: %v\n", fs.Arg(0), err)
+		return 0, fmt.Errorf("%s: %w", path, err)
+	}
+	return pct, nil
+}
+
+func review(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 2 || args[0] != "check" {
+		_, _ = fmt.Fprint(stderr, "Uso: rune review check <archivo de revisión>\n")
+		return 2
+	}
+	data, err := os.ReadFile(args[1])
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	approved, err := spec.ParseVerdict(data)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "%s: %v\n", args[1], err)
+		return 2
+	}
+	if !approved {
+		_, _ = fmt.Fprintln(stdout, spec.VerdictBlocking)
 		return 1
 	}
-	if pct < *minimum {
-		_, _ = fmt.Fprintf(stderr, "cobertura %.1f%%, bajo el mínimo de %.1f%%\n", pct, *minimum)
-		return 1
-	}
-	_, _ = fmt.Fprintf(stdout, "cobertura %.1f%% (mínimo %.1f%%)\n", pct, *minimum)
+	_, _ = fmt.Fprintln(stdout, spec.VerdictApproved)
 	return 0
 }

@@ -14,18 +14,27 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.2 Plantillas y validación | Especificaciones y épicas con esquema | Hecho |
 | 2.3 Roles, skills y `/feature` | Un subagente por rol y la planeación con aprobaciones | Hecho |
 | 2.4 Hooks | `project.yaml`, `rune doctor`, `rune story` y hooks | Hecho |
-| 2.5 Flujo automático en GitHub | Issue → PR → revisión → corrección | Pendiente |
+| 2.5 Flujo automático en GitHub | Issue → PR → revisión → corrección | En curso: revisión y cobertura hechas |
 | 2.6 Registro y métricas | Reporte de cada corrida | Pendiente |
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
 
-## Probarlo
+## Instalación
 
-Necesitas [Claude Code](https://code.claude.com/docs/en/quickstart).
+Necesitas [Claude Code](https://code.claude.com/docs/en/quickstart) y [Go](https://go.dev/dl/) para el comando `rune`, que usan los hooks.
+
+```bash
+go install github.com/jcasmer/runeforge/cmd/rune@latest
+claude plugin marketplace add jcasmer/runeforge
+claude plugin install rune@runeforge
+```
+
+Desde una sesión de Claude Code también sirve `/plugin install rune --marketplace jcasmer/runeforge`.
+
+Para trabajar sobre el plugin mismo, cárgalo desde tu copia:
 
 ```bash
 git clone https://github.com/jcasmer/runeforge
 cd runeforge
-claude plugin validate .
 claude --plugin-dir .
 ```
 
@@ -36,6 +45,23 @@ Dentro de la sesión:
 | `/rune:status` | Muestra la versión cargada y sus componentes |
 | `/rune:feature <requerimiento>` | Contexto, PRD, arquitectura, épicas e historias, con dos aprobaciones tuyas |
 | `/rune:historia <id>` | QA escribe pruebas que fallan, el desarrollador implementa, se verifica y el tech lead revisa |
+| `/rune:revisar-pr <rama base>` | El tech lead revisa el PR de la rama actual y deja el veredicto en `rune-review.md` |
+
+## En GitHub
+
+Cada PR pasa por tres checks:
+
+| Check | Qué revisa |
+| --- | --- |
+| Go (vet, lint, test) y Validar plugin | Que el código y el plugin estén bien |
+| Cobertura contra la base | Que la cobertura no baje respecto a `main` |
+| Revisión del tech lead | Una revisión independiente del PR. El plugin y `rune` se instalan desde `main`, así que un PR no puede cambiar a su propio revisor |
+
+Para activar la revisión en tu repo (lo hace una persona con permisos de administración):
+
+1. Instala la [Claude GitHub App](https://github.com/apps/claude) en el repo.
+2. Agrega un secreto de Actions: `ANTHROPIC_API_KEY` (clave de la Claude Console, se cobra por uso) o `CLAUDE_CODE_OAUTH_TOKEN` (usa tu suscripción; se genera con `claude setup-token`). Sin ninguno de los dos, la revisión se omite sin fallar.
+3. Protege `main` en Settings → Branches: exige PR, exige que pasen los checks y bloquea el push forzado.
 
 ## Roles
 
@@ -63,7 +89,8 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune doctor` | Comprueba que el proyecto sea un repo git, que `project.yaml` sea válido y que las herramientas estén instaladas |
 | `rune validate` | Valida épicas, historias y `project.yaml` |
 | `rune story mark <id> -pasa=true` | Registra el resultado de un intento; la única forma de cambiar `pasa` e `intentos` |
-| `rune cover -min 80 cover.out` | Falla si la cobertura de un perfil de Go queda bajo el mínimo |
+| `rune cover -min 80 cover.out` | Falla si la cobertura de un perfil de Go queda bajo el mínimo; con `-base base.out`, si baja respecto a la base |
+| `rune review check rune-review.md` | Lee el veredicto de una revisión: 0 aprobada, 1 con hallazgos, 2 si no hay veredicto válido |
 | `rune hook <nombre>` | Lo llama Claude Code; no se usa a mano |
 
 Cada proyecto declara en `.rune/project.yaml` sus comandos de prueba, lint, cobertura y formato, las herramientas que necesita y los patrones de sus archivos de prueba. Así Runeforge funciona igual con Go, Python o TypeScript.

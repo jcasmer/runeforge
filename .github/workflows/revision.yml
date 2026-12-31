@@ -1,0 +1,90 @@
+name: Revisión
+
+# Revisión independiente de cada PR: el tech lead de Runeforge revisa el
+# diff y su veredicto decide si este check pasa.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: revision-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  revisar:
+    name: Revisión del tech lead
+    # Los PR desde forks no reciben secretos; borradores, sin revisión.
+    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+    steps:
+      - name: Comprobar credencial de Claude
+        id: cred
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "Sin ANTHROPIC_API_KEY ni CLAUDE_CODE_OAUTH_TOKEN: se omite la revisión." >> "$GITHUB_STEP_SUMMARY"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cred.outputs.ok == 'true'
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        if: steps.cred.outputs.ok == 'true'
+        with:
+          go-version-file: go.mod
+
+      # El plugin y rune salen de main, no del PR: un PR no puede cambiar a
+      # quien lo revisa.
+      - name: Instalar rune desde main
+        if: steps.cred.outputs.ok == 'true'
+        run: |
+          git worktree add /tmp/rune-main origin/${{ github.event.pull_request.base.ref }}
+          cd /tmp/rune-main && go install ./cmd/rune
+
+      - name: Guardar la descripción del PR
+        if: steps.cred.outputs.ok == 'true'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '# %s\n\n%s\n' "$TITLE" "$BODY" > rune-pr.md
+
+      - uses: anthropics/claude-code-action@v1
+        if: steps.cred.outputs.ok == 'true'
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          plugin_marketplaces: "https://github.com/${{ github.repository }}.git"
+          plugins: "rune@runeforge"
+          prompt: "/rune:revisar-pr ${{ github.event.pull_request.base.ref }} rune-review.md"
+          claude_args: >-
+            --max-turns 40
+            --allowedTools "Read,Grep,Glob,Write,Agent,Task,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(rune review check:*)"
+
+      - name: Publicar la revisión
+        if: steps.cred.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f rune-review.md || { echo "La revisión no produjo rune-review.md"; exit 1; }
+          # Un solo comentario por PR: cada push lo actualiza.
+          gh pr comment ${{ github.event.pull_request.number }} --edit-last --create-if-none --body-file rune-review.md
+
+      - name: Veredicto
+        if: steps.cred.outputs.ok == 'true'
+        run: rune review check rune-review.md

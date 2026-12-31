@@ -96,3 +96,66 @@ func TestCover(t *testing.T) {
 		})
 	}
 }
+
+func TestCoverBase(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	base := write("base.out", "mode: set\na.go:1.1,2.2 1 1\na.go:3.1,4.2 1 0\n")                   // 50%
+	up := write("up.out", "mode: set\na.go:1.1,2.2 1 1\na.go:3.1,4.2 1 1\n")                       // 100%
+	same := write("same.out", "mode: set\na.go:1.1,2.2 2 1\na.go:3.1,4.2 2 0\n")                   // 50%
+	down := write("down.out", "mode: set\na.go:1.1,2.2 1 1\na.go:3.1,4.2 1 0\nb.go:1.1,2.2 2 0\n") // 25%
+
+	tests := []struct {
+		name     string
+		args     []string
+		wantCode int
+		want     string
+	}{
+		{"sube", []string{"cover", "-base", base, up}, 0, "base 50.0%"},
+		{"igual", []string{"cover", "-base", base, same}, 0, "50.0%"},
+		{"baja", []string{"cover", "-base", base, down}, 1, "la cobertura bajó"},
+		{"mínimo y base a la vez", []string{"cover", "-min", "90", "-base", base, up}, 0, "mínimo 90.0%"},
+		{"cumple la base pero no el mínimo", []string{"cover", "-min", "90", "-base", base, same}, 1, "bajo el mínimo"},
+		{"base inexistente", []string{"cover", "-base", filepath.Join(dir, "no.out"), up}, 1, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			code := run(tt.args, strings.NewReader(""), &out, &errOut)
+			if code != tt.wantCode || !strings.Contains(out.String()+errOut.String(), tt.want) {
+				t.Fatalf("código %d (se esperaba %d), salida %q", code, tt.wantCode, out.String()+errOut.String())
+			}
+		})
+	}
+}
+
+func TestReviewCheck(t *testing.T) {
+	dir := t.TempDir()
+	tests := []struct {
+		name     string
+		review   string
+		wantCode int
+	}{
+		{"aprobada", "## Veredicto\nAprobada\n", 0},
+		{"con hallazgos", "## Veredicto\nCon hallazgos bloqueantes\n", 1},
+		{"sin veredicto", "# Revisión\n", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := filepath.Join(dir, strings.ReplaceAll(tt.name, " ", "-")+".md")
+			if err := os.WriteFile(p, []byte(tt.review), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var out, errOut bytes.Buffer
+			if code := run([]string{"review", "check", p}, strings.NewReader(""), &out, &errOut); code != tt.wantCode {
+				t.Fatalf("código %d, se esperaba %d: %s", code, tt.wantCode, errOut.String())
+			}
+		})
+	}
+}

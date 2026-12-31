@@ -1,0 +1,14 @@
+{
+  "name": "runeforge",
+  "description": "Runeforge: flujo de desarrollo agéntico, de un requerimiento a un PR revisado.",
+  "owner": {
+    "name": "jcasmer"
+  },
+  "plugins": [
+    {
+      "name": "rune",
+      "source": "./",
+      "description": "Roles, skills y hooks para llevar un requerimiento a un PR revisado."
+    }
+  ]
+}

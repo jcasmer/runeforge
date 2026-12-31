@@ -28,6 +28,26 @@ jobs:
       - name: Validar el ejemplo
         run: go run ./cmd/rune validate -dir examples/minimal/.rune -skills skills
 
+  cobertura:
+    name: Cobertura contra la base
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Cobertura del cambio
+        run: go test -coverprofile=/tmp/head.out ./...
+      - name: Cobertura de la base
+        run: |
+          git worktree add /tmp/base origin/${{ github.base_ref }}
+          cd /tmp/base && go test -coverprofile=/tmp/base.out ./...
+      - name: Comparar
+        run: go run ./cmd/rune cover -base /tmp/base.out /tmp/head.out
+
   plugin:
     name: Validar plugin
     runs-on: ubuntu-latest

@@ -45,7 +45,7 @@ func TestWorkflowSkillsAreExcludedFromCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"status", "feature", "historia"} {
+	for _, s := range []string{"status", "feature", "historia", "revisar-pr"} {
 		if catalog[s] {
 			t.Errorf("%q es un comando de flujo y no debe estar en el catálogo", s)
 		}

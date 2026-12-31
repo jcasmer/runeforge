@@ -10,17 +10,17 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 
 | Ruta | Qué contiene |
 | --- | --- |
-| `.claude-plugin/plugin.json` | Manifiesto del plugin. Solo este archivo va en esa carpeta |
-| `skills/<nombre>/SKILL.md` | Una carpeta por skill: de conocimiento (`go-hexagonal`) o de flujo (`feature`, `historia`, `status`) |
+| `.claude-plugin/` | `plugin.json` (manifiesto del plugin) y `marketplace.json` (para instalarlo con `claude plugin install rune@runeforge`). Nada más va en esa carpeta |
+| `skills/<nombre>/SKILL.md` | Una carpeta por skill: de conocimiento (`go-hexagonal`) o de flujo (`feature`, `historia`, `revisar-pr`, `status`) |
 | `agents/` | Un archivo por rol: analista, ba, arquitecto, planificador, qa, desarrollador, tech-lead |
 | `hooks/` | `hooks.json`: conecta los eventos de Claude Code con `rune hook` |
 | `internal/hook/` | Los hooks `guard-bash`, `guard-edit`, `format` y `gate` |
 | `templates/` | Plantillas de contexto, PRD, arquitectura, épica, revisión e historias |
-| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`, `cover` y `hook` |
+| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`, `cover`, `review check` y `hook` |
 | `internal/spec/` | Lectura y validación de épicas, historias y `project.yaml`; `doctor` y `story mark` |
 | `examples/minimal/` | Ejemplo válido que el CI revisa en cada PR |
 | `manifest.go` | Lee `plugin.json` embebido para el código Go |
-| `.github/workflows/` | CI |
+| `.github/workflows/` | CI (pruebas, plugin y cobertura contra la base) y revisión del tech lead en cada PR |
 
 ## Comandos
 
@@ -47,6 +47,7 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - Las skills de flujo llevan `disable-model-invocation: true`: solo corren cuando una persona las llama.
 - Los hooks bloquean, sin preguntarle al modelo: push a una rama protegida, push forzado, `gh pr merge`, editar `stories.json`, escribir un secreto, que el desarrollador edite las pruebas de QA y que termine con pruebas, lint o cobertura en rojo. El campo `hooks` de una épica solo acepta nombres del catálogo.
 - Cada rol declara sus herramientas en `tools`; una prueba revisa que los roles de solo lectura no tengan `Edit` y que el tech lead no pueda editar.
+- La revisión de un PR la hace el tech lead con el plugin instalado desde `main`; su veredicto lo lee `rune review check`, no un modelo.
 - La versión vive solo en `.claude-plugin/plugin.json`. El código Go y la skill `status` la leen de ahí; una prueba falla si aparece escrita en otro archivo.
 
 ## Reglas que no se rompen
