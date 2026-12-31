@@ -2,6 +2,7 @@ package hook
 
 import (
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/jcasmer/runeforge/internal/runlog"
@@ -19,11 +20,21 @@ func GuardBash(command string, protectedBranches []string, currentBranch string,
 		if len(args) == 0 {
 			continue
 		}
+		// El comando se compara por su nombre: ./rune, /usr/local/bin/rune
+		// y rune.exe son rune.
+		args[0] = commandName(args[0])
 
 		switch args[0] {
 		case "git":
 			if d := guardGit(args[1:], protectedBranches, currentBranch, noPush); d.Block {
 				return d
+			}
+		case "rune":
+			// rune log registra la corrida desde un paso fijo del workflow,
+			// con el archivo de ejecución de la Action. Un agente no se
+			// registra a sí mismo.
+			if len(args) > 1 && args[1] == "log" {
+				return block("Bloqueado por Runeforge: rune log lo usan los workflows para registrar la corrida, no un agente.")
 			}
 		case "gh":
 			if len(args) >= 3 && args[1] == "pr" && args[2] == "merge" {
@@ -103,8 +114,16 @@ func guardGit(args, protectedBranches []string, currentBranch string, noPush boo
 	return allow()
 }
 
+// commandName quita la ruta y la extensión .exe del ejecutable.
+func commandName(arg string) string {
+	return strings.TrimSuffix(path.Base(slash(arg)), ".exe")
+}
+
 // segments parte un comando en los comandos simples que encadena.
 func segments(command string) []string {
+	// >| es una redirección (ignora noclobber), no una tubería: se
+	// normaliza antes de partir por |.
+	command = strings.ReplaceAll(command, ">|", ">")
 	r := strings.NewReplacer("&&", "\n", "||", "\n", ";", "\n", "|", "\n", "&", "\n", "(", "\n", ")", "\n", "`", "\n", "$(", "\n")
 	return strings.Split(r.Replace(command), "\n")
 }
@@ -117,6 +136,19 @@ func skipEnv(args []string) []string {
 	return args
 }
 
+// redirectRe encuentra redirecciones de salida: > archivo, >> archivo,
+// 2> archivo (y >|, que segments ya normaliza a >). No cuenta 2>&1, que no
+// escribe en un archivo.
+var redirectRe = regexp.MustCompile(`\d?>>?\s*([^\s&|;]\S*)`)
+
+func redirectTargets(seg string) []string {
+	var targets []string
+	for _, m := range redirectRe.FindAllStringSubmatch(seg, -1) {
+		targets = append(targets, m[1])
+	}
+	return targets
+}
+
 var writers = map[string]bool{"tee": true, "mv": true, "cp": true, "rm": true, "truncate": true, "dd": true, "touch": true, "ln": true}
 
 // writesProtected detecta un comando que escribe en un archivo protegido
@@ -125,10 +157,18 @@ func writesProtected(seg string, args []string, marker string) bool {
 	if !strings.Contains(slash(seg), marker) {
 		return false
 	}
+	// Una redirección hacia el archivo protegido escribe en él, sea cual sea
+	// el comando: también rune report > .rune/runs/x.jsonl.
+	for _, target := range redirectTargets(seg) {
+		if strings.Contains(slash(target), marker) {
+			return true
+		}
+	}
+	// rune escribe estos archivos validando lo que escribe.
 	if args[0] == "rune" {
 		return false
 	}
-	if strings.Contains(seg, ">") || writers[args[0]] {
+	if writers[args[0]] {
 		return true
 	}
 	for _, a := range args[1:] {

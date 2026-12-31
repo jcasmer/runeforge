@@ -91,6 +91,25 @@ func TestAppendAndLoad(t *testing.T) {
 	}
 }
 
+func TestAppendCutsMotivoByRunes(t *testing.T) {
+	dir := t.TempDir()
+	motivo := strings.Repeat("ñ", maxMotivo+50) // 2 bytes por letra
+	if err := Append(dir, Event{Tipo: TipoBloqueo, Hook: "guard-edit", Motivo: motivo}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := events[0].Motivo
+	if strings.ContainsRune(got, '\uFFFD') {
+		t.Fatal("el recorte partió una letra")
+	}
+	if n := len([]rune(got)); n != maxMotivo+1 {
+		t.Fatalf("el motivo tiene %d runas, se esperaban %d", n, maxMotivo+1)
+	}
+}
+
 func TestLoadWithoutRuns(t *testing.T) {
 	got, err := Load(t.TempDir())
 	if err != nil || len(got) != 0 {
