@@ -15,8 +15,8 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 | `agents/` | Un archivo por rol: analista, ba, arquitecto, planificador, qa, desarrollador, tech-lead |
 | `hooks/` | Configuración de hooks (`hooks.json`) |
 | `templates/` | Plantillas de contexto, PRD, arquitectura, épica, revisión e historias |
-| `cmd/rune/` | CLI: `version` y `validate` |
-| `internal/spec/` | Lectura y validación de épicas e historias |
+| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate` y `story mark` |
+| `internal/spec/` | Lectura y validación de épicas, historias y `project.yaml`; `doctor` y `story mark` |
 | `examples/minimal/` | Ejemplo válido que el CI revisa en cada PR |
 | `manifest.go` | Lee `plugin.json` embebido para el código Go |
 | `.github/workflows/` | CI |
@@ -40,7 +40,8 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - Commits con prefijo convencional: `feat:`, `fix:`, `docs:`, `test:`, `chore:`, `ci:`.
 - El PR solo contiene lo que pide su issue; lo demás va en otro issue.
 - El encabezado de una épica usa YAML plano: `clave: valor`, `clave: [a, b]` o una lista con `- elemento`. Lo demás se rechaza.
-- `stories.json` no acepta campos fuera del esquema; un agente solo cambia `pasa` e `intentos`.
+- `stories.json` no acepta campos fuera del esquema. `pasa` e `intentos` solo cambian con `rune story mark`, nunca editando el archivo.
+- Cada proyecto declara sus comandos y herramientas en `.rune/project.yaml`; ningún rol tiene comandos de un lenguaje escritos a mano.
 - Rol y skill no son lo mismo: el rol (subagente) dice quién trabaja; la skill, con qué conocimiento. Una épica solo asigna skills de conocimiento.
 - Las skills de flujo llevan `disable-model-invocation: true`: solo corren cuando una persona las llama.
 - Cada rol declara sus herramientas en `tools`; una prueba revisa que los roles de solo lectura no tengan `Edit` y que el tech lead no pueda editar.

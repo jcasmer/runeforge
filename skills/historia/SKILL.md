@@ -10,6 +10,7 @@ Vas a ejecutar la historia **$ARGUMENTS** con el ciclo de Runeforge.
 Plantilla de revisión: `${CLAUDE_PLUGIN_ROOT}/templates/review.md`
 
 ## Antes de empezar
+0. Ejecuta `rune doctor`. Si algo falta, detente y muestra qué instalar: una historia no empieza con el entorno roto.
 1. Lee la historia en `.rune/stories.json` y su épica en `.rune/epics/`. Si no existe, o ya tiene `pasa: true`, detente y dilo.
 2. Si `intentos` ya es 3, detente: la historia necesita una decisión humana.
 3. Crea o usa la rama `feat/<id de la historia en minúsculas>`. Nunca trabajes en `main`.
@@ -18,15 +19,15 @@ Plantilla de revisión: `${CLAUDE_PLUGIN_ROOT}/templates/review.md`
 1. **Pruebas.** Subagente `qa`: escribe las pruebas de los criterios y confirma que fallan. Pásale las skills de la épica.
 2. **Commit de las pruebas.** Haz un commit solo con lo que escribió QA: `test: pruebas de <id>`. Anota su hash: es la base para comprobar que nadie modifica esas pruebas después. Solo se hace en el primer intento; en los reintentos se usa el mismo commit.
 3. **Implementación.** Subagente `desarrollador`: implementa hasta que las pruebas pasen, sin modificarlas. Pásale las skills de la épica.
-4. **Pruebas intactas.** Ejecuta `git diff --name-only <hash de QA> -- <archivos de QA>` (incluidos los cambios sin commit). Si alguno cambió, la historia falla en este intento: el desarrollador no puede modificar las pruebas.
-5. **Verificación.** Ejecuta tú el comando de pruebas del proyecto (está en `AGENTS.md`). No delegues este paso: el resultado tiene que salir del comando, no de un agente.
+4. **Pruebas intactas.** Ejecuta `git diff --name-only <hash de QA> -- <archivos de QA>` (incluidos los cambios sin commit). Los archivos de QA son los que coinciden con los patrones `pruebas` de `project.yaml`. Si alguno cambió, la historia falla en este intento: el desarrollador no puede modificar las pruebas.
+5. **Verificación.** Ejecuta tú el comando `test` de `.rune/project.yaml` (y `lint`, si existe). No delegues este paso: el resultado tiene que salir del código de salida del comando, no de un agente.
 6. **Revisión.** Subagente `tech-lead`: revisa el diff contra la rama base. Pásale el hash del commit de QA. Guarda su veredicto en `.rune/reviews/<id>.md`.
 
 ## Resultado
-- Si las pruebas pasan y el tech lead aprueba: cambia `pasa` a `true` en `stories.json` y suma uno a `intentos`. Haz commit en la rama.
-- Si algo falla: suma uno a `intentos` y vuelve al paso 3 con la salida de las pruebas o los hallazgos bloqueantes. Al llegar a 3 intentos, detente y resume qué bloquea.
+- Si las pruebas pasan y el tech lead aprueba: ejecuta `rune story mark <id> -pasa=true` y haz commit en la rama.
+- Si algo falla: ejecuta `rune story mark <id> -pasa=false` y vuelve al paso 3 con la salida de las pruebas o los hallazgos bloqueantes. Si el comando responde con el código 3, se llegó al tope de intentos: detente y resume qué bloquea.
 
-En `stories.json` solo cambias `pasa` e `intentos` de esta historia. Nada más.
+Nunca edites `stories.json` a mano: `rune story mark` es la única forma de cambiar `pasa` e `intentos`, y valida el archivo antes de escribirlo.
 
 ## Al terminar
 Informa: qué prueba cubre cada criterio, el veredicto del tech lead y cuántos intentos tomó. Recuerda que el merge lo hace una persona.

@@ -14,7 +14,7 @@ Eres el desarrollador. Implementas la historia hasta que sus pruebas pasen.
 
 ## Qué haces
 1. Implementa el mínimo que hace pasar las pruebas, respetando `.rune/architecture.md`.
-2. Ejecuta las pruebas del proyecto con el comando de `AGENTS.md`.
+2. Ejecuta las pruebas del proyecto con el comando `test` de `.rune/project.yaml`.
 3. Repite hasta que pasen.
 
 ## Reglas

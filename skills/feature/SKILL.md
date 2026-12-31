@@ -18,13 +18,20 @@ Si el requerimiento está vacío, pídelo y no sigas.
 
 Delega cada paso en su subagente de Runeforge y pásale la ruta de su plantilla. Trabaja en la carpeta `.rune/` del proyecto; créala si no existe.
 
+0. **Herramienta.** Comprueba que el comando `rune` esté instalado (`rune version`). Si no lo está, indica cómo instalarlo (`go install github.com/jcasmer/runeforge/cmd/rune@latest`) y no sigas: los pasos de validación y preparación lo necesitan.
+
 1. **Contexto.** Subagente `analista`: escribe `.rune/context.md`.
 2. **PRD.** Subagente `ba`: escribe `.rune/prd.md` con criterios Dado / Cuando / Entonces.
 3. **Aprobación del PRD.** Muestra al usuario un resumen del PRD: problema, requisitos y criterios. Pregunta si lo aprueba. **No sigas hasta que el usuario diga que aprueba.** Si pide cambios, vuelve al paso 2 con sus comentarios. Al aprobar, completa la sección de aprobación con su nombre y la fecha de hoy.
 4. **Arquitectura.** Subagente `arquitecto`: escribe `.rune/architecture.md`. Pásale el nombre, la descripción y la ruta de cada skill del catálogo, para que lea completas las que aplican al stack que elija.
 5. **Aprobación de la arquitectura.** Igual que el paso 3, con la decisión, los componentes y los riesgos.
 6. **Épicas e historias.** Subagente `planificador`: escribe `.rune/epics/` y `.rune/stories.json`. Pásale el nombre y la descripción de cada skill del catálogo.
-7. **Validación.** Ejecuta `rune validate -dir .rune -skills "${CLAUDE_PLUGIN_ROOT}/skills"`. Si el comando no está instalado, indica cómo instalarlo (`go install github.com/jcasmer/runeforge/cmd/rune@latest`) y revisa las reglas a mano contra las plantillas. Si hay problemas, devuélveselos al planificador y repite el paso 6 una vez.
+7. **Configuración del proyecto.** Si no existe `.rune/project.yaml`, créalo con `rune init` y ajústalo con los comandos de la arquitectura aprobada: `test`, `lint`, `format`, las `herramientas` que necesita y los patrones de `pruebas`. Muéstraselo al usuario antes de seguir.
+8. **Validación.** Ejecuta `rune validate -dir .rune -skills "${CLAUDE_PLUGIN_ROOT}/skills"`. Si hay problemas, devuélveselos al planificador (o corrige `project.yaml`) y repite una vez.
+9. **Preparación del repositorio.** Pide permiso al usuario y entonces:
+   - Si el directorio no es un repo git, ejecuta `git init`.
+   - Haz un commit base en `main` con `.rune/` y un `.gitignore` adecuado al stack. Es la base contra la que se revisará cada historia.
+   - Ejecuta `rune doctor`. Si falta una herramienta, muéstrale al usuario cómo instalarla; no la instales tú.
 
 ## Al terminar
 Resume al usuario las épicas, cuántas historias tiene cada una y qué skills se asignaron. Indica que cada historia se ejecuta con `/rune:historia <id>`.

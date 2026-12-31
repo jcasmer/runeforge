@@ -13,7 +13,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.1 Base y plugin | Manifiesto, skill de estado, contexto para agentes, CI | Hecho |
 | 2.2 Plantillas y validación | Especificaciones y épicas con esquema | Hecho |
 | 2.3 Roles, skills y `/feature` | Un subagente por rol y la planeación con aprobaciones | Hecho |
-| 2.4 Hooks | Controles que no dependen del modelo | Pendiente |
+| 2.4 Hooks | `project.yaml`, `rune doctor`, `rune story` (hecho) y hooks (pendiente) | En curso |
 | 2.5 Flujo automático en GitHub | Issue → PR → revisión → corrección | Pendiente |
 | 2.6 Registro y métricas | Reporte de cada corrida | Pendiente |
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
@@ -51,11 +51,20 @@ Dentro de la sesión:
 
 Skills de stack: `go-hexagonal`, `go-practices`, `go-testing`, `postgres-migrations`, `vue-quasar` y `security-review`.
 
-Para validar las épicas e historias de una carpeta `.rune`:
+## CLI
 
 ```bash
-go run ./cmd/rune validate -dir examples/minimal/.rune -skills skills
+go install github.com/jcasmer/runeforge/cmd/rune@latest
 ```
+
+| Comando | Qué hace |
+| --- | --- |
+| `rune init` | Crea `.rune/project.yaml` desde la plantilla, si no existe |
+| `rune doctor` | Comprueba que el proyecto sea un repo git, que `project.yaml` sea válido y que las herramientas estén instaladas |
+| `rune validate` | Valida épicas, historias y `project.yaml` |
+| `rune story mark <id> -pasa=true` | Registra el resultado de un intento; la única forma de cambiar `pasa` e `intentos` |
+
+Cada proyecto declara en `.rune/project.yaml` sus comandos de prueba, lint y formato, las herramientas que necesita y los patrones de sus archivos de prueba. Así Runeforge funciona igual con Go, Python o TypeScript.
 
 Las plantillas de cada artefacto están en [`templates/`](templates).
 

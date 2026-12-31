@@ -1,0 +1,23 @@
+# Configuración del proyecto para Runeforge.
+# La crea /rune:feature con los comandos de la arquitectura aprobada.
+# Valídala con: rune validate -dir .rune
+
+# Comando de pruebas. El orquestador lo ejecuta en cada historia: el
+# resultado sale de su código de salida, no de lo que diga un agente.
+test: go test ./...
+
+# Comando de lint (opcional).
+lint: golangci-lint run ./...
+
+# Comando de formato (opcional). {archivo} se reemplaza por la ruta editada.
+format: gofmt -w {archivo}
+
+# Ejecutables que deben estar instalados. rune doctor los comprueba.
+herramientas: [git, go, golangci-lint, docker]
+
+# Patrones de los archivos de prueba que escribe QA. El desarrollador no
+# puede modificarlos.
+pruebas: ["*_test.go", "testdata/"]
+
+# Ramas donde nadie hace push directo: solo entran por PR.
+ramas_protegidas: [main]
