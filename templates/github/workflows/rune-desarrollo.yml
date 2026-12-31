@@ -30,6 +30,8 @@ jobs:
       id-token: write
     # Solo datos, sin tokens: el env del job llega también al agente.
     env:
+      # guard-bash bloquea cualquier git push del agente; sube un paso fijo.
+      RUNE_NO_PUSH: "1"
       ISSUE: ${{ github.event.issue.number }}
       BASE: ${{ github.event.repository.default_branch }}
     steps:
@@ -78,6 +80,7 @@ jobs:
           echo "branch=feat/$(echo "$id" | tr 'A-Z' 'a-z')" >> "$GITHUB_OUTPUT"
 
       - name: Rama de la historia
+        id: rama
         env:
           BRANCH: ${{ steps.story.outputs.branch }}
         run: |
@@ -86,6 +89,9 @@ jobs:
           else
             git checkout -B "$BRANCH" "origin/$BASE"
           fi
+          # Para saber después si la corrida agregó commits, también en un
+          # reintento sobre una rama que ya existía.
+          echo "antes=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: anthropics/claude-code-action@v1
         id: claude
@@ -105,8 +111,9 @@ jobs:
           ID: ${{ steps.story.outputs.id }}
           BRANCH: ${{ steps.story.outputs.branch }}
           TITLE: ${{ github.event.issue.title }}
+          ANTES: ${{ steps.rama.outputs.antes }}
         run: |
-          if [ "$(git rev-list --count "origin/$BASE..HEAD")" = "0" ]; then
+          if [ "$(git rev-list --count "$ANTES..HEAD")" = "0" ]; then
             echo "::error::La corrida no produjo commits."
             exit 1
           fi

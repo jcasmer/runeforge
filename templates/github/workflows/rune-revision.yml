@@ -66,6 +66,7 @@ jobs:
         run: printf '# %s\n\n%s\n' "$TITLE" "$BODY" > rune-pr.md
 
       - uses: anthropics/claude-code-action@v1
+        id: claude
         if: steps.cred.outputs.ok == 'true'
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -81,13 +82,22 @@ jobs:
         if: steps.cred.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          EXECUTION: ${{ steps.claude.outputs.execution_file }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           if [ ! -f rune-review.md ]; then
-            gh pr comment ${{ github.event.pull_request.number }} --body "La revisión del tech lead no terminó: no produjo \`rune-review.md\`. Revisa el log del job \"Revisión del tech lead\"."
+            if [ -z "$EXECUTION" ]; then
+              # La Action solo corre si este workflow es idéntico al de main:
+              # un PR no puede cambiar ni apagar su propia revisión.
+              msg="La revisión del tech lead no corrió: este PR modifica el workflow de revisión, y la Action solo corre con la versión de \`main\`. Revisa a mano los cambios en \`.github/workflows/\`; el nuevo workflow se prueba en el PR siguiente."
+            else
+              msg="La revisión del tech lead no terminó: no produjo \`rune-review.md\`. Revisa el log del paso de la Action."
+            fi
+            gh pr comment "$PR" --body "$msg"
             exit 1
           fi
           # Un solo comentario por PR: cada push lo actualiza.
-          gh pr comment ${{ github.event.pull_request.number }} --edit-last --create-if-none --body-file rune-review.md
+          gh pr comment "$PR" --edit-last --create-if-none --body-file rune-review.md
 
       - name: Veredicto
         if: steps.cred.outputs.ok == 'true'

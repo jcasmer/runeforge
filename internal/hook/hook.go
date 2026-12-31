@@ -80,11 +80,15 @@ type Env struct {
 	CurrentBranch func(dir string) string
 	Run           func(dir string, argv []string) error
 	Shell         func(dir, command string) (string, error)
+	// NoPush bloquea cualquier git push del agente. Los workflows de
+	// GitHub lo activan con RUNE_NO_PUSH=1.
+	NoPush bool
 }
 
 // DefaultEnv usa git y ejecuta comandos reales.
 func DefaultEnv() Env {
 	return Env{
+		NoPush: os.Getenv("RUNE_NO_PUSH") == "1",
 		CurrentBranch: func(dir string) string {
 			out, err := exec.Command("git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD").Output()
 			if err != nil {
@@ -133,7 +137,7 @@ func Run(name string, stdin io.Reader, stderr io.Writer, env Env) int {
 		if root != "" || in.Cwd != "" {
 			branch = env.CurrentBranch(firstNonEmpty(root, in.Cwd))
 		}
-		d = GuardBash(in.ToolInput.Command, protected(p), branch)
+		d = GuardBash(in.ToolInput.Command, protected(p), branch, env.NoPush)
 	case "guard-edit":
 		file := in.ToolInput.Path()
 		root, p := findProject(filepath.Dir(file))

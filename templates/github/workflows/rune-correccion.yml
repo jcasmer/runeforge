@@ -39,6 +39,9 @@ jobs:
       id-token: write
     # Solo datos, sin tokens: el env del job llega también al agente.
     env:
+      # guard-bash bloquea cualquier git push del agente; sube un paso fijo.
+      RUNE_NO_PUSH: "1"
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
       BRANCH: ${{ github.event.workflow_run.head_branch }}
       RUN_ID: ${{ github.event.workflow_run.id }}
       WORKFLOW: ${{ github.event.workflow_run.name }}
@@ -78,6 +81,12 @@ jobs:
           echo "id=$id" >> "$GITHUB_OUTPUT"
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
           code=0; rune story status "$id" || code=$?
+          # Si el CI y la revisión fallan sobre el mismo commit, la primera
+          # corrección ya movió la rama: la segunda no gasta otro intento.
+          if [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]; then
+            echo "La rama avanzó desde el commit que falló: se omite esta corrección." >> "$GITHUB_STEP_SUMMARY"
+            code=skip
+          fi
           echo "estado=$code" >> "$GITHUB_OUTPUT"
 
       - name: Hallazgos

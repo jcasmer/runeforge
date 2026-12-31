@@ -106,3 +106,17 @@ func write(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestRunNoPush(t *testing.T) {
+	payload := `{"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":"` + t.TempDir() + `","tool_input":{"command":"git push origin feat/ep-01-h1"}}`
+	env := Env{CurrentBranch: func(string) string { return "feat/ep-01-h1" }, NoPush: true}
+	var stderr bytes.Buffer
+	if code := Run("guard-bash", strings.NewReader(payload), &stderr, env); code != 2 {
+		t.Fatalf("con NoPush, git push debe bloquearse (2), llegó %d: %s", code, stderr.String())
+	}
+	env.NoPush = false
+	stderr.Reset()
+	if code := Run("guard-bash", strings.NewReader(payload), &stderr, env); code != 0 {
+		t.Fatalf("sin NoPush, el push a una rama de trabajo pasa, llegó %d: %s", code, stderr.String())
+	}
+}

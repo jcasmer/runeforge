@@ -67,7 +67,7 @@ En un proyecto que usa Runeforge, `rune init -github` copia tres workflows y una
 | `rune-revision.yml` | Se abre o actualiza un PR | El tech lead revisa; un hallazgo bloqueante deja el check en rojo |
 | `rune-correccion.yml` | Falla el CI o la revisión en una rama `feat/ep-…` | Corre `/rune:historia <id> <hallazgos>` con los logs o la revisión y sube la corrección |
 
-El agente solo hace commits en local. Un paso fijo del workflow sube la rama y abre el PR con el token de la Claude GitHub App, así el CI y la revisión se disparan. Al tercer intento sin pasar, la etiqueta `needs-decision` devuelve la historia a una persona. El merge siempre lo hace una persona.
+El agente solo hace commits en local: con `RUNE_NO_PUSH=1`, el hook `guard-bash` le bloquea cualquier `git push`. Un paso fijo del workflow sube la rama y abre el PR con el token de la Claude GitHub App, así el CI y la revisión se disparan. Si fallan el CI y la revisión sobre el mismo commit, se corrige una sola vez. Al tercer intento sin pasar, la etiqueta `needs-decision` devuelve la historia a una persona. El merge siempre lo hace una persona.
 
 Para activar la revisión en tu repo (lo hace una persona con permisos de administración):
 
@@ -116,7 +116,7 @@ Lo que se puede garantizar no se le pide al modelo. Con el plugin activo y `rune
 
 | Hook | Cuándo | Qué hace |
 | --- | --- | --- |
-| `guard-bash` | Antes de cada comando de terminal | Bloquea push a una rama de `ramas_protegidas` (o a `main` y `master` si no hay `project.yaml`), push forzado, borrar ramas remotas, `gh pr merge` y escrituras a `stories.json` |
+| `guard-bash` | Antes de cada comando de terminal | Bloquea push a una rama de `ramas_protegidas` (o a `main` y `master` si no hay `project.yaml`), push forzado, borrar ramas remotas, `gh pr merge` y escrituras a `stories.json`. Con `RUNE_NO_PUSH=1`, cualquier push |
 | `guard-edit` | Antes de editar un archivo | Bloquea escribir un secreto (tokens de GitHub, Anthropic, OpenAI, AWS, Google, Slack, llaves privadas), editar `.rune/stories.json` y que el subagente `desarrollador` toque archivos que coinciden con `pruebas` |
 | `format` | Después de editar un archivo | Ejecuta el `format` de `project.yaml` sobre ese archivo |
 | `gate` | Cuando el desarrollador intenta terminar | Corre `test`, `lint` y `coverage`; si uno falla, no lo deja cerrar y le pasa la salida |
