@@ -48,7 +48,8 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - Los hooks bloquean, sin preguntarle al modelo: push a una rama protegida, push forzado, `gh pr merge`, editar `stories.json`, escribir un secreto, que el desarrollador edite las pruebas de QA y que termine con pruebas, lint o cobertura en rojo. El campo `hooks` de una épica solo acepta nombres del catálogo.
 - Cada rol declara sus herramientas en `tools`; una prueba revisa que los roles de solo lectura no tengan `Edit` y que el tech lead no pueda editar.
 - La revisión de un PR la hace el tech lead con el plugin instalado desde `main`; su veredicto lo lee `rune review check`, no un modelo.
-- En los workflows de `templates/github/`, el agente no tiene credenciales para hacer push: un paso fijo sube la rama y abre el PR. Los permisos por defecto son `contents: read`; una prueba lo revisa.
+- En los workflows de `templates/github/`, el agente no hace push: con `RUNE_NO_PUSH=1`, `guard-bash` bloquea cualquier `git push`, y el checkout no guarda credenciales. Un paso fijo sube la rama y abre el PR. Los permisos por defecto son `contents: read` y ningún token ni secreto va en un `env` compartido; una prueba lo revisa.
+- Un PR que cambia `revision.yml` no recibe revisión automática: la Action solo corre con el workflow de `main`. Esos cambios se revisan a mano.
 - La versión vive solo en `.claude-plugin/plugin.json`. El código Go y la skill `status` la leen de ahí; una prueba falla si aparece escrita en otro archivo.
 
 ## Reglas que no se rompen

@@ -25,12 +25,14 @@ jobs:
       contents: read
       pull-requests: write
       id-token: write
-    env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
     steps:
+      # Los secretos van solo en el paso que los usa, nunca en el env del
+      # job: así no llegan al entorno del agente.
       - name: Comprobar credencial de Claude
         id: cred
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
             echo "Sin ANTHROPIC_API_KEY ni CLAUDE_CODE_OAUTH_TOKEN: se omite la revisión." >> "$GITHUB_STEP_SUMMARY"
@@ -65,6 +67,7 @@ jobs:
         run: printf '# %s\n\n%s\n' "$TITLE" "$BODY" > rune-pr.md
 
       - uses: anthropics/claude-code-action@v1
+        id: claude
         if: steps.cred.outputs.ok == 'true'
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -73,17 +76,29 @@ jobs:
           plugins: "rune@runeforge"
           prompt: "/rune:revisar-pr ${{ github.event.pull_request.base.ref }} rune-review.md"
           claude_args: >-
-            --max-turns 40
+            --max-turns 80
             --allowedTools "Read,Grep,Glob,Write,Agent,Task,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(rune review check:*)"
 
       - name: Publicar la revisión
         if: steps.cred.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          EXECUTION: ${{ steps.claude.outputs.execution_file }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
-          test -f rune-review.md || { echo "La revisión no produjo rune-review.md"; exit 1; }
+          if [ ! -f rune-review.md ]; then
+            if [ -z "$EXECUTION" ]; then
+              # La Action solo corre si este workflow es idéntico al de main:
+              # un PR no puede cambiar ni apagar su propia revisión.
+              msg="La revisión del tech lead no corrió: este PR modifica el workflow de revisión, y la Action solo corre con la versión de \`main\`. Revisa a mano los cambios en \`.github/workflows/\`; el nuevo workflow se prueba en el PR siguiente."
+            else
+              msg="La revisión del tech lead no terminó: no produjo \`rune-review.md\`. Revisa el log del paso de la Action."
+            fi
+            gh pr comment "$PR" --body "$msg"
+            exit 1
+          fi
           # Un solo comentario por PR: cada push lo actualiza.
-          gh pr comment ${{ github.event.pull_request.number }} --edit-last --create-if-none --body-file rune-review.md
+          gh pr comment "$PR" --edit-last --create-if-none --body-file rune-review.md
 
       - name: Veredicto
         if: steps.cred.outputs.ok == 'true'

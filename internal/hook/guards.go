@@ -9,8 +9,9 @@ import (
 
 // GuardBash revisa un comando de terminal. Bloquea el push a una rama
 // protegida (explícita o la rama actual), el push forzado, el merge de un PR
-// y las escrituras a stories.json.
-func GuardBash(command string, protectedBranches []string, currentBranch string) Decision {
+// y las escrituras a stories.json. Con noPush bloquea cualquier push: en los
+// workflows de GitHub lo hace un paso fijo, no el agente.
+func GuardBash(command string, protectedBranches []string, currentBranch string, noPush bool) Decision {
 	for _, seg := range segments(command) {
 		args := strings.Fields(seg)
 		args = skipEnv(args)
@@ -20,7 +21,7 @@ func GuardBash(command string, protectedBranches []string, currentBranch string)
 
 		switch args[0] {
 		case "git":
-			if d := guardGit(args[1:], protectedBranches, currentBranch); d.Block {
+			if d := guardGit(args[1:], protectedBranches, currentBranch, noPush); d.Block {
 				return d
 			}
 		case "gh":
@@ -36,7 +37,7 @@ func GuardBash(command string, protectedBranches []string, currentBranch string)
 	return allow()
 }
 
-func guardGit(args, protectedBranches []string, currentBranch string) Decision {
+func guardGit(args, protectedBranches []string, currentBranch string, noPush bool) Decision {
 	// Salta opciones globales como -C <dir> o -c clave=valor.
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		if (args[0] == "-C" || args[0] == "-c") && len(args) > 1 {
@@ -47,6 +48,9 @@ func guardGit(args, protectedBranches []string, currentBranch string) Decision {
 	}
 	if len(args) == 0 || args[0] != "push" {
 		return allow()
+	}
+	if noPush {
+		return block("Bloqueado por Runeforge: en este flujo el agente no hace push. Haz commit; un paso fijo del workflow sube la rama.")
 	}
 
 	var positional []string

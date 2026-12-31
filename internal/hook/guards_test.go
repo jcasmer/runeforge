@@ -44,7 +44,7 @@ func TestGuardBash(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := GuardBash(tt.command, protectedBranches, tt.branch)
+			d := GuardBash(tt.command, protectedBranches, tt.branch, false)
 			checkDecision(t, d, tt.block)
 		})
 	}
@@ -155,5 +155,24 @@ func checkDecision(t *testing.T, d Decision, wantBlock string) {
 	}
 	if !strings.Contains(d.Reason, wantBlock) {
 		t.Fatalf("motivo %q no contiene %q", d.Reason, wantBlock)
+	}
+}
+
+func TestGuardBashNoPush(t *testing.T) {
+	tests := []struct {
+		name    string
+		command string
+		block   string
+	}{
+		{"push de la rama de trabajo", "git push origin feat/ep-01-h1", "el agente no hace push"},
+		{"push sin argumentos", "git push", "el agente no hace push"},
+		{"push encadenado", "go test ./... && git -C . push", "el agente no hace push"},
+		{"commit sí", "git commit -m 'feat: EP-01-H1'", ""},
+		{"rune story mark sí", "rune story mark EP-01-H1 -pasa=true", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			checkDecision(t, GuardBash(tt.command, []string{"main"}, "feat/ep-01-h1", true), tt.block)
+		})
 	}
 }
