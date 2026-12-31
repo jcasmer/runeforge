@@ -11,8 +11,8 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 | Ruta | Qué contiene |
 | --- | --- |
 | `.claude-plugin/plugin.json` | Manifiesto del plugin. Solo este archivo va en esa carpeta |
-| `skills/<nombre>/SKILL.md` | Una carpeta por skill |
-| `agents/` | Un archivo por subagente (rol) |
+| `skills/<nombre>/SKILL.md` | Una carpeta por skill: de conocimiento (`go-hexagonal`) o de flujo (`feature`, `historia`, `status`) |
+| `agents/` | Un archivo por rol: analista, ba, arquitecto, planificador, qa, desarrollador, tech-lead |
 | `hooks/` | Configuración de hooks (`hooks.json`) |
 | `templates/` | Plantillas de contexto, PRD, arquitectura, épica, revisión e historias |
 | `cmd/runeforge/` | CLI: `version` y `validate` |
@@ -41,6 +41,9 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - El PR solo contiene lo que pide su issue; lo demás va en otro issue.
 - El encabezado de una épica usa YAML plano: `clave: valor`, `clave: [a, b]` o una lista con `- elemento`. Lo demás se rechaza.
 - `stories.json` no acepta campos fuera del esquema; un agente solo cambia `pasa` e `intentos`.
+- Rol y skill no son lo mismo: el rol (subagente) dice quién trabaja; la skill, con qué conocimiento. Una épica solo asigna skills de conocimiento.
+- Las skills de flujo llevan `disable-model-invocation: true`: solo corren cuando una persona las llama.
+- Cada rol declara sus herramientas en `tools`; una prueba revisa que los roles de solo lectura no tengan `Edit` y que el tech lead no pueda editar.
 - La versión vive solo en `.claude-plugin/plugin.json`. El código Go y la skill `status` la leen de ahí; una prueba falla si aparece escrita en otro archivo.
 
 ## Reglas que no se rompen

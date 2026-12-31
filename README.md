@@ -12,7 +12,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | --- | --- | --- |
 | 2.1 Base y plugin | Manifiesto, skill de estado, contexto para agentes, CI | Hecho |
 | 2.2 Plantillas y validación | Especificaciones y épicas con esquema | Hecho |
-| 2.3 Roles, skills y `/feature` | Un subagente por rol y la planeación con aprobaciones | Pendiente |
+| 2.3 Roles, skills y `/feature` | Un subagente por rol y la planeación con aprobaciones | Hecho |
 | 2.4 Hooks | Controles que no dependen del modelo | Pendiente |
 | 2.5 Flujo automático en GitHub | Issue → PR → revisión → corrección | Pendiente |
 | 2.6 Registro y métricas | Reporte de cada corrida | Pendiente |
@@ -29,7 +29,27 @@ claude plugin validate .
 claude --plugin-dir .
 ```
 
-Dentro de la sesión, ejecuta `/runeforge:status`: responde con la versión cargada.
+Dentro de la sesión:
+
+| Comando | Qué hace |
+| --- | --- |
+| `/runeforge:status` | Muestra la versión cargada y sus componentes |
+| `/runeforge:feature <requerimiento>` | Contexto, PRD, arquitectura, épicas e historias, con dos aprobaciones tuyas |
+| `/runeforge:historia <id>` | QA escribe pruebas que fallan, el desarrollador implementa, se verifica y el tech lead revisa |
+
+## Roles
+
+| Rol | Hace |
+| --- | --- |
+| Analista técnico | Contexto del código y del dominio |
+| BA | PRD con criterios Dado / Cuando / Entonces |
+| Arquitecto | Diseño, componentes y alternativas descartadas |
+| Planificador | Épicas, historias y skills por épica |
+| QA automatizador | Pruebas que fallan, una por criterio |
+| Desarrollador | Código hasta que las pruebas pasen, sin tocarlas |
+| Tech lead | Revisión del diff; no edita |
+
+Skills de stack: `go-hexagonal`, `go-practices`, `go-testing`, `postgres-migrations`, `vue-quasar` y `security-review`.
 
 Para validar las épicas e historias de una carpeta `.runeforge`:
 

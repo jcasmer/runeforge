@@ -3,13 +3,25 @@
     {
       "id": "EP-01-H1",
       "epica": "EP-01",
-      "titulo": "La skill status lee la versión del manifiesto",
+      "titulo": "Agregar el estado de conciliación a los pagos",
       "criterios": [
-        "La respuesta incluye la versión de plugin.json",
-        "SKILL.md no tiene ninguna versión escrita a mano"
+        "Dado un pago nuevo, cuando se guarda, entonces su estado de conciliación es pendiente",
+        "La migración solo agrega la columna y no borra datos"
       ],
-      "pasa": true,
-      "intentos": 1
+      "pasa": false,
+      "intentos": 0
+    },
+    {
+      "id": "EP-01-H2",
+      "epica": "EP-01",
+      "titulo": "Conciliar pagos contra el extracto bancario",
+      "criterios": [
+        "Dado un pago y un movimiento con la misma referencia y monto, cuando se concilia, entonces el pago queda conciliado",
+        "Dado un pago sin movimiento correspondiente, cuando se concilia, entonces queda pendiente con el motivo sin movimiento",
+        "Dado un movimiento con la misma referencia y otro monto, cuando se concilia, entonces el pago queda pendiente con el motivo monto distinto"
+      ],
+      "pasa": false,
+      "intentos": 0
     }
   ]
 }
