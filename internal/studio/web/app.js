@@ -352,7 +352,7 @@
       });
 
       const maxCost = computed(() =>
-        Math.max(0.0001, ...(state.value ? state.value.reporte.historias.map((r) => r.costo_usd) : [0])));
+        Math.max(0.0001, ...((state.value && state.value.reporte.historias) || []).map((r) => r.costo_usd)));
 
       const eventView = (e) => {
         switch (e.tipo) {
@@ -514,7 +514,7 @@
       </template>
 
       <template v-if="state && view === 'metrics'">
-        <div v-if="!state.reporte.historias.length" class="empty">
+        <div v-if="!(state.reporte.historias || []).length" class="empty">
           <h2>Sin registros todavía</h2>
           <p>Cada intento, bloqueo y corrida queda en <code>.rune/runs/</code>. Corre <code>/rune:historia</code> para empezar.</p>
         </div>

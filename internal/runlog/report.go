@@ -85,7 +85,9 @@ func Summarize(events []Event) Report {
 		}
 	}
 
-	rep := Report{General: general, Total: StoryReport{Historia: "total", Bloqueos: map[string]int{}}}
+	// Historias va siempre como lista, también vacía: el panel la recorre y
+	// un null lo deja en blanco.
+	rep := Report{Historias: []StoryReport{}, General: general, Total: StoryReport{Historia: "total", Bloqueos: map[string]int{}}}
 	for _, r := range by {
 		rep.Historias = append(rep.Historias, *r)
 		rep.Total.Intentos += r.Intentos

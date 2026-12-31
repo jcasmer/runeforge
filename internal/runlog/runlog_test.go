@@ -1,6 +1,7 @@
 package runlog
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -274,5 +275,15 @@ func TestEtapasMatchSpec(t *testing.T) {
 		if !etapas[e] {
 			t.Errorf("falta la etapa %q en runlog", e)
 		}
+	}
+}
+
+func TestSummarizeEmptyJSON(t *testing.T) {
+	data, err := json.Marshal(Summarize(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"historias":[]`) {
+		t.Fatalf("sin corridas, historias va como lista vacía y no null: %s", data)
 	}
 }
