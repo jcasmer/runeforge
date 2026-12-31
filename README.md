@@ -40,9 +40,3 @@ golangci-lint run
 ```
 
 Las reglas para agentes y personas están en [AGENTS.md](AGENTS.md).
-
-## Lo que aprendí
-
-Una línea por etapa.
-
-- 2.1:
