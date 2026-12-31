@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -259,7 +260,9 @@ func TestExecute(t *testing.T) {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
 		}
 	}
-	if strings.Join(ran, ",") != "/rune:historia EP-01-H2,/rune:epica EP-01" {
+	// Los casos salen de un mapa, así que el orden de ejecución varía.
+	sort.Strings(ran)
+	if strings.Join(ran, ",") != "/rune:epica EP-01,/rune:historia EP-01-H2" {
 		t.Fatalf("comandos: %v", ran)
 	}
 
