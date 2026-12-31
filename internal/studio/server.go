@@ -12,8 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -122,19 +120,20 @@ func (s Server) stateJSON() ([]byte, error) {
 // doc devuelve el texto de un documento que se aprueba, para leerlo antes
 // de aprobarlo. Solo los de spec.Stages: nada de rutas arbitrarias.
 func (s Server) doc(w http.ResponseWriter, r *http.Request) {
-	file, ok := spec.Stages[r.URL.Query().Get("etapa")]
+	etapa := r.URL.Query().Get("etapa")
+	file, ok := spec.Stages[etapa]
 	if r.Method != http.MethodGet || !ok || s.RuneDir == "" {
 		http.Error(w, "documento desconocido", http.StatusNotFound)
 		return
 	}
-	data, err := os.ReadFile(filepath.Join(s.RuneDir, file))
+	text, err := spec.DocText(s.RuneDir, etapa)
 	if err != nil {
 		http.Error(w, "todavía no existe .rune/"+file, http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(data)
+	_, _ = w.Write([]byte(text))
 }
 
 // allowWrite revisa que una acción venga del propio panel: POST con JSON,

@@ -659,3 +659,61 @@ func TestSkillsFromBase(t *testing.T) {
 		t.Fatalf("fuera de un repo: %d %q", code, errOut.String())
 	}
 }
+
+func TestFuentesCLI(t *testing.T) {
+	runeDir := filepath.Join(t.TempDir(), ".rune")
+	dir := filepath.Join(runeDir, "fuentes")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put := func(name, c string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		name  string
+		setup func()
+		args  []string
+		code  int
+		out   string
+	}{
+		{"sin corpus", func() {}, []string{"fuentes", "check", "-dir", runeDir}, 1, "falta .rune/fuentes/indice.json"},
+		{"corpus válido", func() {
+			put("indice.json", `{"documentos":[{"id":"doc-01","titulo":"API","origen":"docs/api.md","resumen":"doc-01.md"}]}`)
+			put("doc-01.md", "La API cobra en pesos.\n")
+		}, []string{"fuentes", "check", "-dir", runeDir}, 0, "El corpus es válido"},
+		{"archivo suelto", func() { put("copia.pdf", "x") }, []string{"fuentes", "check", "-dir", runeDir}, 1, "1 problema(s)"},
+		{"sin subcomando", func() {}, []string{"fuentes"}, 2, "Uso"},
+		{"subcomando desconocido", func() {}, []string{"fuentes", "list"}, 2, "Uso"},
+		{"bandera inválida", func() {}, []string{"fuentes", "check", "-x"}, 2, ""},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.setup()
+			var out, errOut strings.Builder
+			code := run(tt.args, strings.NewReader(""), &out, &errOut)
+			if code != tt.code || !strings.Contains(out.String()+errOut.String(), tt.out) {
+				t.Fatalf("código %d\nstdout %q\nstderr %q", code, out.String(), errOut.String())
+			}
+		})
+	}
+
+	var out, errOut strings.Builder
+	if code := run([]string{"approve", "fuentes", "-dir", runeDir, "-por", "Juan"}, strings.NewReader(""), &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "copia.pdf") {
+		t.Fatalf("no se aprueba un corpus con problemas: %d %q", code, errOut.String())
+	}
+	if err := os.Remove(filepath.Join(dir, "copia.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"approve", "fuentes", "-dir", runeDir, "-por", "Juan"}, strings.NewReader(""), &out, &errOut); code != 0 || !strings.Contains(out.String(), "fuentes aprobado por Juan (fuentes/") {
+		t.Fatalf("aprobar el corpus: %d %q %q", code, out.String(), errOut.String())
+	}
+	out.Reset()
+	if code := run([]string{"approval", "status", "fuentes", "-dir", runeDir}, strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("estado: %d %q", code, out.String())
+	}
+}

@@ -7,12 +7,16 @@
 package human
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/jcasmer/runeforge/internal/hook"
 	"github.com/jcasmer/runeforge/internal/runlog"
 	"github.com/jcasmer/runeforge/internal/spec"
 )
@@ -33,9 +37,33 @@ func Who(root string) string {
 	return "desconocido"
 }
 
-// Approve aprueba la versión actual del documento de una etapa.
+// Approve aprueba la versión actual del documento de una etapa. El corpus de
+// la recolección solo se aprueba si pasa CheckCorpus: nadie aprueba un
+// corpus con un secreto o fuera de su esquema.
 func Approve(runeDir, etapa, por, nota string) (spec.Approval, error) {
+	if etapa == "fuentes" {
+		if errs := CheckCorpus(runeDir); len(errs) > 0 {
+			return spec.Approval{}, fmt.Errorf("el corpus tiene problemas; corrígelos antes de aprobar: %w", errors.Join(errs...))
+		}
+	}
 	return spec.Approve(runeDir, etapa, por, nota, time.Now())
+}
+
+// CheckCorpus revisa el corpus de la recolección: su estructura y que ningún
+// archivo tenga un secreto.
+func CheckCorpus(runeDir string) []error {
+	files, errs := spec.CheckSources(runeDir)
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if kind := hook.FindSecret(string(files[n])); kind != "" {
+			errs = append(errs, fmt.Errorf("%s parece tener un secreto (%s): quítalo del corpus", n, kind))
+		}
+	}
+	return errs
 }
 
 // Decide aplica la decisión sobre una historia y la deja en su registro.

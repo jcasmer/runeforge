@@ -265,6 +265,19 @@ func planning(runeDir string, avisos *[]string) []PlanStep {
 		{ID: "epicas", Titulo: "Épicas", Archivo: "epics/", Listo: len(epics) > 0, Etapa: "planificador"},
 		{ID: "historias", Titulo: "Historias", Archivo: "stories.json", Listo: exists("stories.json"), Etapa: "planificador"},
 	}
+	// La recolección es opcional: aparece si ya hay corpus o si project.yaml
+	// declara fuentes.
+	declared := false
+	if data, err := os.ReadFile(filepath.Join(runeDir, "project.yaml")); err == nil {
+		srcs, err := spec.ProjectSources(data)
+		if err != nil {
+			*avisos = append(*avisos, "project.yaml: "+err.Error())
+		}
+		declared = len(srcs) > 0
+	}
+	if declared || exists(spec.SourcesDir) {
+		steps = append([]PlanStep{{ID: "fuentes", Titulo: "Fuentes", Archivo: spec.SourcesDir + "/", Listo: exists(filepath.Join(spec.SourcesDir, spec.SourcesIndex)), Aprobable: true, Etapa: "analista"}}, steps...)
+	}
 	// Las skills que project.yaml asigna a cada etapa de la planeación.
 	if data, err := os.ReadFile(filepath.Join(runeDir, "project.yaml")); err == nil {
 		stages, errs := spec.StageSkills(data)

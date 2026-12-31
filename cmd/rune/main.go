@@ -41,7 +41,8 @@ Comandos:
                              vuelve la historia a un checkpoint con un commit nuevo
   skills <etapa> [-historia <id>]
                              lista las skills de una etapa (project.yaml y la épica) y lo registra
-  approve <prd|arquitectura> aprueba la versión actual del documento
+  fuentes check              revisa el corpus de la recolección: índice, resúmenes y secretos
+  approve <etapa>            aprueba la versión actual: fuentes, prd o arquitectura
   approval status <etapa>    0 aprobada, 1 falta, 3 venció porque el documento cambió
   cover -min <N> <perfil>    falla si la cobertura de un perfil de Go queda bajo N
   cover -base <b> <perfil>   falla si la cobertura baja respecto al perfil base
@@ -82,6 +83,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return checkpointCmd(args[1:], stdout, stderr)
 	case "skills":
 		return skillsCmd(args[1:], stdout, stderr)
+	case "fuentes":
+		return fuentesCmd(args[1:], stdout, stderr)
 	case "approve":
 		return approveCmd(args[1:], stdout, stderr)
 	case "approval":
@@ -647,6 +650,30 @@ func skillsCmd(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// fuentesCmd revisa el corpus que juntó la etapa de recolección.
+func fuentesCmd(args []string, stdout, stderr io.Writer) int {
+	const usage = "Uso: rune fuentes check [-dir .rune]\n"
+	if len(args) < 1 || args[0] != "check" {
+		_, _ = fmt.Fprint(stderr, usage)
+		return 2
+	}
+	fs := flag.NewFlagSet("fuentes check", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dir := fs.String("dir", ".rune", "carpeta .rune del proyecto")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if errs := human.CheckCorpus(*dir); len(errs) > 0 {
+		_, _ = fmt.Fprintf(stderr, "%d problema(s) en el corpus:\n", len(errs))
+		for _, err := range errs {
+			_, _ = fmt.Fprintf(stderr, "  - %v\n", err)
+		}
+		return 1
+	}
+	_, _ = fmt.Fprintln(stdout, "El corpus es válido. Una persona lo aprueba con `rune approve fuentes` o en Runeforge Studio.")
+	return 0
+}
+
 // keepProjectSkills copia la carpeta de cada skill del proyecto a una carpeta
 // temporal que no se borra, y devuelve las rutas nuevas.
 func keepProjectSkills(skills []spec.Skill) ([]spec.Skill, error) {
@@ -772,7 +799,7 @@ func checkpointCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 func approveCmd(args []string, stdout, stderr io.Writer) int {
-	const usage = "Uso: rune approve <prd|arquitectura> [-nota \"…\"] [-por nombre] [-dir .rune]\n"
+	const usage = "Uso: rune approve <fuentes|prd|arquitectura> [-nota \"…\"] [-por nombre] [-dir .rune]\n"
 	if len(args) < 1 {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -800,7 +827,7 @@ func approveCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 func approvalCmd(args []string, stdout, stderr io.Writer) int {
-	const usage = "Uso: rune approval status <prd|arquitectura> [-dir .rune]\n"
+	const usage = "Uso: rune approval status <fuentes|prd|arquitectura> [-dir .rune]\n"
 	if len(args) < 2 || args[0] != "status" {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2

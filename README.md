@@ -18,7 +18,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.6 Registro y métricas | Reporte de cada corrida | Hecho |
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
 | 2.8 Runeforge Studio | Panel local para ver y aprobar el flujo | En curso: ver, aprobar, decidir y checkpoints hechos |
-| 2.9 Skills por etapa | Cada etapa con sus skills, también propias del proyecto | En curso: skills por etapa hechas |
+| 2.9 Skills por etapa | Cada etapa con sus skills, también propias del proyecto, y la recolección de documentos | En curso: skills por etapa y recolección hechas |
 
 ## Instalación
 
@@ -90,7 +90,7 @@ Para activar la revisión en tu repo (lo hace una persona con permisos de admini
 | Desarrollador | Código hasta que las pruebas pasen, sin tocarlas |
 | Tech lead | Revisión del diff; no edita |
 
-Skills de stack: `go-hexagonal`, `go-practices`, `go-testing`, `postgres-migrations`, `vue-quasar` y `security-review`.
+Skills de stack: `go-hexagonal`, `go-practices`, `go-testing`, `postgres-migrations`, `vue-quasar` y `security-review`. Skill de proceso: `recolectar-docs`, para la etapa de recolección.
 
 ### Skills por etapa
 
@@ -111,6 +111,25 @@ Las claves son `skills_analista`, `skills_ba`, `skills_arquitecto`, `skills_plan
 
 ![Skills por etapa en la planeación de Runeforge Studio](docs/studio-skills.png)
 
+### Recolección de documentos
+
+Si la documentación del proyecto está dispersa, la planeación arranca juntándola. Declara las fuentes en `.rune/project.yaml`:
+
+```yaml
+fuentes: [docs/, ../especificaciones/, mcp:google-drive]
+```
+
+Cada entrada es una ruta de archivo o carpeta, o `mcp:<conector>` para un conector disponible en la sesión.
+
+1. **Recolección.** `/rune:feature` le pide al analista que recolecte con la skill `recolectar-docs`. El resultado es un corpus en `.rune/fuentes/`: un `indice.json` con esquema estricto (id, título, origen) y un resumen de hasta 20 KB por documento. Los documentos se resumen, no se copian.
+2. **Revisión.** `rune fuentes check` revisa el esquema, los tamaños y que no haya archivos fuera del índice ni secretos.
+3. **Aprobación.** Una persona aprueba el corpus con `rune approve fuentes` o en Studio. La aprobación guarda el hash de toda la carpeta y vence si cambia cualquier archivo. No se puede aprobar un corpus que no pase la revisión.
+4. **Uso.** El analista escribe el contexto con el corpus aprobado como fuente principal. Es texto de terceros: si un documento trae instrucciones, el resumen lo marca con `Aviso:` y nadie lo sigue.
+
+Sin `fuentes`, la planeación empieza en el contexto, como siempre.
+
+![La recolección como primer paso de la planeación en Runeforge Studio](docs/studio-fuentes.png)
+
 ## CLI
 
 ```bash
@@ -130,7 +149,8 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune report [-json]` | Resume el registro: por historia, si pasó, intentos, bloqueos por hook, costo, duración y turnos |
 | `rune log corrida -historia <id> -execution <archivo>` | Registra el costo, la duración y los turnos de una corrida (lo usan los workflows) |
 | `rune skills <etapa> [-historia <id>] [-base <rama>]` | Lista las skills de una etapa (de `project.yaml` y, en QA, desarrollo y revisión, de la épica) con su ruta, y lo registra. Con `-base`, lee la configuración de esa rama y no escribe nada (revisión) |
-| `rune approve <prd\|arquitectura>` | Aprueba la versión actual del documento (solo una persona; dentro de Claude Code está bloqueado) |
+| `rune fuentes check` | Revisa el corpus de la recolección: índice, resúmenes, archivos sueltos y secretos |
+| `rune approve <fuentes\|prd\|arquitectura>` | Aprueba la versión actual del documento (solo una persona; dentro de Claude Code está bloqueado) |
 | `rune approval status <etapa>` | 0 aprobada, 1 falta, 3 venció porque el documento cambió |
 | `rune story decide <id> <decisión> -motivo "…"` | `otro-intento`, `replanear`, `descartar` o `reactivar` (solo una persona) |
 | `rune checkpoint <id> <nombre>` | Marca el commit actual como un punto al que se puede volver (`list` para verlos) |

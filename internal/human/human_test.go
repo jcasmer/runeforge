@@ -64,3 +64,35 @@ func TestApprove(t *testing.T) {
 		t.Fatalf("%+v %v", a, err)
 	}
 }
+
+func TestApproveSources(t *testing.T) {
+	runeDir := filepath.Join(t.TempDir(), ".rune")
+	dir := filepath.Join(runeDir, "fuentes")
+	put := func(name, content string) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("indice.json", `{"documentos":[{"id":"doc-01","titulo":"API","origen":"docs/api.md","resumen":"doc-01.md"}]}`)
+	put("doc-01.md", "token de la API: "+"ghp_"+strings.Repeat("a1B2", 9)+"\n")
+
+	errs := CheckCorpus(runeDir)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "doc-01.md parece tener un secreto") {
+		t.Fatalf("un secreto en el corpus: %v", errs)
+	}
+	if _, err := Approve(runeDir, "fuentes", "Juan", ""); err == nil || !strings.Contains(err.Error(), "corrígelos antes de aprobar") {
+		t.Fatalf("no se aprueba un corpus con problemas: %v", err)
+	}
+
+	put("doc-01.md", "La API cobra en pesos. El original tiene un token que no se copió.\n")
+	if errs := CheckCorpus(runeDir); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if a, err := Approve(runeDir, "fuentes", "Juan", "revisado"); err != nil || a.Archivo != "fuentes/" {
+		t.Fatalf("%+v %v", a, err)
+	}
+}

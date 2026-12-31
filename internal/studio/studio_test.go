@@ -587,6 +587,44 @@ func TestPlanningSkills(t *testing.T) {
 	}
 }
 
+func TestPlanningSources(t *testing.T) {
+	root := t.TempDir()
+	runeDir := filepath.Join(root, ".rune")
+	mustWrite(t, filepath.Join(runeDir, "stories.json"), storiesMain)
+	st, err := Build(Options{Root: root, Git: fakeGit("main", nil, nil)})
+	if err != nil || st.Planeacion[0].ID != "contexto" {
+		t.Fatalf("sin fuentes la planeación empieza en el contexto: %v %v", st.Planeacion, err)
+	}
+
+	mustWrite(t, filepath.Join(runeDir, "project.yaml"), "fuentes: [docs/]\n")
+	st, _ = Build(Options{Root: root, Git: fakeGit("main", nil, nil)})
+	if p := st.Planeacion[0]; p.ID != "fuentes" || p.Listo || !p.Aprobable || p.Etapa != "analista" || p.Aprobacion.Estado != "falta" {
+		t.Fatalf("con fuentes declaradas aparece el paso, pendiente: %+v", p)
+	}
+
+	mustWrite(t, filepath.Join(runeDir, "fuentes", "indice.json"), `{"documentos":[{"id":"doc-01","titulo":"API","origen":"docs/api.md","resumen":"doc-01.md"}]}`)
+	mustWrite(t, filepath.Join(runeDir, "fuentes", "doc-01.md"), "La API cobra en pesos.\n")
+	st, _ = Build(Options{Root: root, Git: fakeGit("main", nil, nil)})
+	if p := st.Planeacion[0]; p.ID != "fuentes" || !p.Listo {
+		t.Fatalf("con corpus el paso está listo: %+v", p)
+	}
+
+	h := Server{Build: func() (State, error) { return Build(Options{Root: root, Git: fakeGit("main", nil, nil)}) }, Files: Web(), RuneDir: runeDir}.Handler()
+	req := httptest.NewRequest("GET", "/api/doc?etapa=fuentes", nil)
+	req.Host = "127.0.0.1:7777"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "## doc-01: API") || !strings.Contains(rec.Body.String(), "La API cobra en pesos.") {
+		t.Fatalf("el panel muestra el corpus para revisarlo: %d %q", rec.Code, rec.Body.String())
+	}
+
+	mustWrite(t, filepath.Join(runeDir, "project.yaml"), "fuentes: docs/\n")
+	st, _ = Build(Options{Root: root, Git: fakeGit("main", nil, nil)})
+	if !strings.Contains(strings.Join(st.Avisos, " "), "fuentes") {
+		t.Fatalf("fuentes inválidas quedan como aviso: %v", st.Avisos)
+	}
+}
+
 // gitRepo crea un repo real con una rama de historia.
 func gitRepo(t *testing.T) (string, Runner) {
 	t.Helper()

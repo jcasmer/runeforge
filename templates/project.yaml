@@ -32,3 +32,8 @@ ramas_protegidas: [main]
 # skills_analista: [recolectar-docs]
 # skills_planificador: [crear-epicas]
 # skills_tech_lead: [security-review]
+
+# Fuentes de la etapa de recolección (opcional): rutas de archivos o
+# carpetas, o mcp:<conector>. El corpus queda en .rune/fuentes y una persona
+# lo aprueba con rune approve fuentes.
+# fuentes: [docs/, ../especificaciones/, mcp:google-drive]
