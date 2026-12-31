@@ -112,15 +112,28 @@ jobs:
           BRANCH: ${{ steps.story.outputs.branch }}
           TITLE: ${{ github.event.issue.title }}
           ANTES: ${{ steps.rama.outputs.antes }}
+          EXECUTION: ${{ steps.claude.outputs.execution_file }}
         run: |
           if [ "$(git rev-list --count "$ANTES..HEAD")" = "0" ]; then
             echo "::error::La corrida no produjo commits."
             exit 1
           fi
+          # Costo, duración y turnos de la corrida, en el registro de la
+          # historia. Lo escribe rune en un paso fijo, no el agente.
+          if [ -n "$EXECUTION" ] && [ -f "$EXECUTION" ]; then
+            if rune log corrida -historia "$ID" -execution "$EXECUTION"; then
+              git add .rune/runs
+              git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                commit -q -m "chore: registro de la corrida de $ID"
+            else
+              echo "::warning::No se pudo registrar la corrida."
+            fi
+          fi
           gh auth setup-git
           git push origin "HEAD:refs/heads/$BRANCH"
           if [ -z "$(gh pr list --head "$BRANCH" --json number --jq '.[0].number')" ]; then
-            printf 'Closes #%s\n\nHistoria `%s`, implementada con `/rune:historia`. La revisión del tech lead y el CI corren sobre este PR; el merge lo hace una persona.\n' "$ISSUE" "$ID" > "$RUNNER_TEMP/pr.md"
+            printf 'Closes #%s\n\nHistoria `%s`, implementada con `/rune:historia`. La revisión del tech lead y el CI corren sobre este PR; el merge lo hace una persona.\n\n## Registro\n\n' "$ISSUE" "$ID" > "$RUNNER_TEMP/pr.md"
+            rune report >> "$RUNNER_TEMP/pr.md" || true
             gh pr create --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/pr.md"
           fi
 

@@ -39,6 +39,9 @@ func TestGuardBash(t *testing.T) {
 		{"leer stories.json está permitido", "cat .rune/stories.json", "feat/x", ""},
 		{"jq de lectura está permitido", "jq '.historias[0]' .rune/stories.json", "feat/x", ""},
 		{"rune story mark está permitido", "rune story mark EP-01-H1 -pasa=true", "feat/x", ""},
+		{"escribir el registro", `echo '{}' >> .rune/runs/EP-01-H1.jsonl`, "feat/x", "lo escribe rune"},
+		{"leer el registro está permitido", "cat .rune/runs/EP-01-H1.jsonl", "feat/x", ""},
+		{"rune report está permitido", "rune report -dir .rune", "feat/x", ""},
 		{"commit en main está permitido", "git commit -m 'chore: base'", "main", ""},
 		{"otros comandos", "go test ./...", "main", ""},
 	}
@@ -72,6 +75,8 @@ func TestGuardEdit(t *testing.T) {
 		{"stories.json para cualquiera", "/repo/.rune/stories.json", "/repo", "", p, "rune story mark"},
 		{"stories.json en Windows", `E:\app\.rune\stories.json`, "", "rune:qa", nil, "rune story mark"},
 		{"otro stories.json está permitido", "/repo/docs/stories.json", "/repo", "", p, ""},
+		{"registro de una historia", "/repo/.rune/runs/EP-01-H1.jsonl", "/repo", "rune:qa", p, "lo escribe rune"},
+		{"registro en Windows", `E:\app\.rune\runs\general.jsonl`, "", "", nil, "lo escribe rune"},
 		{"archivo fuera de la raíz", "/otro/pago_test.go", "/repo", "rune:desarrollador", p, ""},
 	}
 	for _, tt := range tests {

@@ -38,4 +38,6 @@ Nunca edites `stories.json` a mano (el hook `guard-edit` lo bloquea): `rune stor
 No hagas push. En tu máquina lo haces tú; en GitHub, un paso fijo del workflow sube la rama y abre el PR.
 
 ## Al terminar
-Informa: qué prueba cubre cada criterio, el veredicto del tech lead y cuántos intentos tomó. Recuerda que el merge lo hace una persona.
+Informa: qué prueba cubre cada criterio, el veredicto del tech lead y cuántos intentos tomó. Agrega el resumen de `rune report`. Recuerda que el merge lo hace una persona.
+
+El registro de `.rune/runs/` lo escriben `rune story mark`, los hooks y los workflows; no lo edites (`guard-edit` lo bloquea).

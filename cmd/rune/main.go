@@ -13,6 +13,7 @@ import (
 
 	"github.com/jcasmer/runeforge"
 	"github.com/jcasmer/runeforge/internal/hook"
+	"github.com/jcasmer/runeforge/internal/runlog"
 	"github.com/jcasmer/runeforge/internal/spec"
 )
 
@@ -29,6 +30,9 @@ Comandos:
   cover -min <N> <perfil>    falla si la cobertura de un perfil de Go queda bajo N
   cover -base <b> <perfil>   falla si la cobertura baja respecto al perfil base
   review check <archivo>     lee el veredicto de una revisión: 0 aprobada, 1 con hallazgos
+  report [-json]             resume el registro de .rune/runs: intentos, bloqueos, costo
+  log corrida -historia <id> -execution <archivo>
+                             registra costo, duración y turnos de una corrida del agente
   hook <nombre>              ejecuta un hook de Claude Code (lee el JSON de stdin)
 `
 
@@ -57,6 +61,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cover(args[1:], stdout, stderr)
 	case "review":
 		return review(args[1:], stdout, stderr)
+	case "report":
+		return runReport(args[1:], stdout, stderr)
+	case "log":
+		return logCmd(args[1:], stdout, stderr)
 	case "hook":
 		if len(args) != 2 {
 			_, _ = fmt.Fprintf(stderr, "Uso: rune hook <%s>\n", strings.Join(spec.HookNames, "|"))
@@ -214,6 +222,11 @@ func storyMark(args []string, stdout, stderr io.Writer) int {
 		}
 		return 1
 	}
+	passed := s.Pasa
+	if err := runlog.Append(filepath.Dir(*file), runlog.Event{Historia: s.ID, Tipo: runlog.TipoIntento, Pasa: &passed, Intento: s.Intentos}); err != nil {
+		// El intento ya quedó en stories.json; el registro es complementario.
+		_, _ = fmt.Fprintf(stderr, "aviso: no se pudo escribir el registro: %v\n", err)
+	}
 	_, _ = fmt.Fprintf(stdout, "%s: pasa=%t intentos=%d\n", s.ID, s.Pasa, s.Intentos)
 	return 0
 }
@@ -361,5 +374,67 @@ func review(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	_, _ = fmt.Fprintln(stdout, spec.VerdictApproved)
+	return 0
+}
+
+func runReport(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("report", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dir := fs.String("dir", ".rune", "carpeta .rune del proyecto")
+	asJSON := fs.Bool("json", false, "salida en JSON, para el dashboard")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	events, err := runlog.Load(*dir)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	rep := runlog.Summarize(events)
+	if *asJSON {
+		data, err := rep.JSON()
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		_, _ = fmt.Fprintln(stdout, string(data))
+		return 0
+	}
+	_, _ = fmt.Fprint(stdout, rep.Markdown())
+	return 0
+}
+
+func logCmd(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "corrida" {
+		_, _ = fmt.Fprint(stderr, "Uso: rune log corrida -historia <id> -execution <archivo> [-dir .rune]\n")
+		return 2
+	}
+	fs := flag.NewFlagSet("log corrida", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	historia := fs.String("historia", "", "id de la historia")
+	execution := fs.String("execution", "", "archivo de ejecución de claude-code-action")
+	dir := fs.String("dir", ".rune", "carpeta .rune del proyecto")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if *historia == "" || *execution == "" {
+		_, _ = fmt.Fprint(stderr, "Uso: rune log corrida -historia <id> -execution <archivo> [-dir .rune]\n")
+		return 2
+	}
+	data, err := os.ReadFile(*execution)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	e, err := runlog.CorridaFromExecution(*historia, data)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if err := runlog.Append(*dir, e); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stdout, "%s: corrida de %d turnos, US$ %.2f\n", e.Historia, e.Turnos, e.CostoUSD)
 	return 0
 }

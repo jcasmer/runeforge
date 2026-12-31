@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/jcasmer/runeforge/internal/runlog"
 	"github.com/jcasmer/runeforge/internal/spec"
 )
 
@@ -90,7 +91,8 @@ func DefaultEnv() Env {
 	return Env{
 		NoPush: os.Getenv("RUNE_NO_PUSH") == "1",
 		CurrentBranch: func(dir string) string {
-			out, err := exec.Command("git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD").Output()
+			// symbolic-ref funciona también en un repo sin commits.
+			out, err := exec.Command("git", "-C", dir, "symbolic-ref", "--short", "HEAD").Output()
 			if err != nil {
 				return ""
 			}
@@ -130,9 +132,11 @@ func Run(name string, stdin io.Reader, stderr io.Writer, env Env) int {
 	}
 
 	var d Decision
+	var root string
 	switch name {
 	case "guard-bash":
-		root, p := findProject(in.Cwd)
+		var p *spec.Project
+		root, p = findProject(in.Cwd)
 		branch := ""
 		if root != "" || in.Cwd != "" {
 			branch = env.CurrentBranch(firstNonEmpty(root, in.Cwd))
@@ -140,7 +144,8 @@ func Run(name string, stdin io.Reader, stderr io.Writer, env Env) int {
 		d = GuardBash(in.ToolInput.Command, protected(p), branch, env.NoPush)
 	case "guard-edit":
 		file := in.ToolInput.Path()
-		root, p := findProject(filepath.Dir(file))
+		var p *spec.Project
+		root, p = findProject(filepath.Dir(file))
 		d = GuardEdit(file, in.ToolInput.Text(), root, p, in.AgentType)
 	case "format":
 		file := in.ToolInput.Path()
@@ -152,18 +157,37 @@ func Run(name string, stdin io.Reader, stderr io.Writer, env Env) int {
 		}
 		return 0
 	case "gate":
-		root, p := findProject(in.Cwd)
+		var p *spec.Project
+		root, p = findProject(in.Cwd)
 		d = Gate(root, p, in.StopHookActive, env.Shell)
 	default:
 		_, _ = fmt.Fprintf(stderr, "hook desconocido: %s (conocidos: %s)\n", name, strings.Join(spec.HookNames, ", "))
 		return 1
 	}
 
+	if d.Block && root != "" {
+		record(root, name, d.Reason, env)
+	}
 	if d.Block {
 		_, _ = fmt.Fprintln(stderr, d.Reason)
 		return 2
 	}
 	return 0
+}
+
+// record deja el bloqueo en el registro de la historia. Es de mejor
+// esfuerzo: un error al escribir nunca cambia la decisión del hook.
+func record(root, hook, reason string, env Env) {
+	historia := ""
+	if env.CurrentBranch != nil {
+		historia, _ = spec.StoryIDFromBranch(env.CurrentBranch(root))
+	}
+	tipo := runlog.TipoBloqueo
+	if hook == "gate" {
+		tipo = runlog.TipoGate
+	}
+	motivo, _, _ := strings.Cut(reason, "\n")
+	_ = runlog.Append(filepath.Join(root, ".rune"), runlog.Event{Historia: historia, Tipo: tipo, Hook: hook, Motivo: motivo})
 }
 
 // findProject sube desde dir hasta encontrar .rune/project.yaml. Devuelve la

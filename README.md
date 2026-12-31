@@ -15,7 +15,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.3 Roles, skills y `/feature` | Un subagente por rol y la planeación con aprobaciones | Hecho |
 | 2.4 Hooks | `project.yaml`, `rune doctor`, `rune story` y hooks | Hecho |
 | 2.5 Flujo automático en GitHub | Issue → PR → revisión → corrección | Hecho |
-| 2.6 Registro y métricas | Reporte de cada corrida | Pendiente |
+| 2.6 Registro y métricas | Reporte de cada corrida | Hecho |
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
 
 ## Instalación
@@ -106,9 +106,24 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune story id -issue <archivo>` | Saca el id de la historia de un issue (o de una rama con `-branch`) |
 | `rune cover -min 80 cover.out` | Falla si la cobertura de un perfil de Go queda bajo el mínimo; con `-base base.out`, si baja respecto a la base |
 | `rune review check rune-review.md` | Lee el veredicto de una revisión: 0 aprobada, 1 con hallazgos, 2 si no hay veredicto válido |
+| `rune report [-json]` | Resume el registro: por historia, si pasó, intentos, bloqueos por hook, costo, duración y turnos |
+| `rune log corrida -historia <id> -execution <archivo>` | Registra el costo, la duración y los turnos de una corrida (lo usan los workflows) |
 | `rune hook <nombre>` | Lo llama Claude Code; no se usa a mano |
 
 Cada proyecto declara en `.rune/project.yaml` sus comandos de prueba, lint, cobertura y formato, las herramientas que necesita y los patrones de sus archivos de prueba. Así Runeforge funciona igual con Go, Python o TypeScript.
+
+## Registro y métricas
+
+Cada historia deja su registro en `.rune/runs/<id>.jsonl`, una línea por evento: cada intento (`rune story mark`), cada bloqueo de un hook y cada corrida del agente en GitHub, con su costo, duración y turnos. Lo escribe `rune`, nunca el agente, y hay un archivo por historia para que dos ramas en paralelo no choquen.
+
+```text
+$ rune report
+| Historia | Pasó | Intentos | Bloqueos | Gate | Corridas | Costo | Duración | Turnos |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| EP-01-H1 | sí | 2 | guard-edit: 1 | 1 | 2 | US$ 1.25 | 1m30s | 30 |
+```
+
+El PR de cada historia incluye ese resumen. `rune report -json` es la entrada del dashboard.
 
 ## Hooks
 

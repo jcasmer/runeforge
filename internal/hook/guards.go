@@ -4,6 +4,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/jcasmer/runeforge/internal/runlog"
 	"github.com/jcasmer/runeforge/internal/spec"
 )
 
@@ -30,8 +31,11 @@ func GuardBash(command string, protectedBranches []string, currentBranch string,
 			}
 		}
 
-		if writesStories(seg, args) {
+		if writesProtected(seg, args, "stories.json") {
 			return block("Bloqueado por Runeforge: stories.json solo cambia con `rune story mark <id> -pasa=true|false`.")
+		}
+		if writesProtected(seg, args, ".rune/runs/") {
+			return block("Bloqueado por Runeforge: el registro de .rune/runs/ lo escribe rune, no un agente.")
 		}
 	}
 	return allow()
@@ -115,10 +119,10 @@ func skipEnv(args []string) []string {
 
 var writers = map[string]bool{"tee": true, "mv": true, "cp": true, "rm": true, "truncate": true, "dd": true, "touch": true, "ln": true}
 
-// writesStories detecta un comando que escribe en stories.json por fuera de
-// rune story mark.
-func writesStories(seg string, args []string) bool {
-	if !strings.Contains(seg, "stories.json") {
+// writesProtected detecta un comando que escribe en un archivo protegido
+// (stories.json, el registro) por fuera de rune.
+func writesProtected(seg string, args []string, marker string) bool {
+	if !strings.Contains(slash(seg), marker) {
 		return false
 	}
 	if args[0] == "rune" {
@@ -145,6 +149,9 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 	norm := slash(file)
 	if strings.HasSuffix(strings.ToLower(norm), "/.rune/stories.json") {
 		return block("Bloqueado por Runeforge: stories.json solo cambia con `rune story mark <id> -pasa=true|false`.")
+	}
+	if runlog.IsLogPath(norm) {
+		return block("Bloqueado por Runeforge: el registro de .rune/runs/ lo escribe rune, no un agente.")
 	}
 	if p == nil || !isDeveloper(agentType) {
 		return allow()
