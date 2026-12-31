@@ -27,7 +27,7 @@ Plantilla de revisión: `${CLAUDE_PLUGIN_ROOT}/templates/review.md`
 - Si las pruebas pasan y el tech lead aprueba: ejecuta `rune story mark <id> -pasa=true` y haz commit en la rama.
 - Si algo falla: ejecuta `rune story mark <id> -pasa=false` y vuelve al paso 3 con la salida de las pruebas o los hallazgos bloqueantes. Si el comando responde con el código 3, se llegó al tope de intentos: detente y resume qué bloquea.
 
-Nunca edites `stories.json` a mano: `rune story mark` es la única forma de cambiar `pasa` e `intentos`, y valida el archivo antes de escribirlo.
+Nunca edites `stories.json` a mano (el hook `guard-edit` lo bloquea): `rune story mark` es la única forma de cambiar `pasa` e `intentos`, y valida el archivo antes de escribirlo.
 
 ## Al terminar
 Informa: qué prueba cubre cada criterio, el veredicto del tech lead y cuántos intentos tomó. Recuerda que el merge lo hace una persona.

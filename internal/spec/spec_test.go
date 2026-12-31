@@ -193,3 +193,18 @@ func mustWrite(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestValidateDirRejectsUnknownHook(t *testing.T) {
+	skills := t.TempDir()
+	mustWrite(t, filepath.Join(skills, "go-hexagonal", "SKILL.md"), "---\nname: go-hexagonal\n---\n")
+	mustWrite(t, filepath.Join(skills, "go-testing", "SKILL.md"), "---\nname: go-testing\n---\n")
+
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, "epics", "EP-01.md"), strings.Replace(validEpic, "hooks: []", "hooks: [guard-edit, deploy]", 1))
+
+	errs := ValidateDir(dir, skills)
+	checkErr(t, errors.Join(errs...), `hook desconocido "deploy"`)
+	if len(errs) != 1 {
+		t.Fatalf("guard-edit está en el catálogo; se esperaba un solo error: %v", errs)
+	}
+}

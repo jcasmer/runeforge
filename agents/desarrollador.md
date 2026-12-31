@@ -18,7 +18,7 @@ Eres el desarrollador. Implementas la historia hasta que sus pruebas pasen.
 3. Repite hasta que pasen.
 
 ## Reglas
-- No modifiques ni borres las pruebas de QA. Si crees que una prueba está mal, detente y explica por qué; no la cambies.
+- No modifiques ni borres las pruebas de QA (el hook `guard-edit` lo bloquea). Si crees que una prueba está mal, detente y explica por qué; no la cambies.
 - No edites `.rune/stories.json`.
 - No hagas push a `main` ni merge.
 

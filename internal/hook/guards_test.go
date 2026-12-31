@@ -1,0 +1,159 @@
+package hook
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/jcasmer/runeforge/internal/spec"
+)
+
+func TestGuardBash(t *testing.T) {
+	protectedBranches := []string{"main"}
+	tests := []struct {
+		name    string
+		command string
+		branch  string
+		block   string // fragmento del motivo; vacío si no bloquea
+	}{
+		{"push de la rama de trabajo", "git push -u origin feat/2.4b-hooks", "feat/2.4b-hooks", ""},
+		{"push sin argumentos en rama de trabajo", "git push", "feat/x", ""},
+		{"push sin argumentos en main", "git push", "main", "rama protegida"},
+		{"push explícito a main", "git push origin main", "feat/x", "rama protegida"},
+		{"push con refspec a main", "git push origin feat/x:main", "feat/x", "rama protegida"},
+		{"push HEAD:main", "git push origin HEAD:refs/heads/main", "feat/x", "rama protegida"},
+		{"push forzado", "git push --force origin feat/x", "feat/x", "forzado"},
+		{"push forzado corto", "git push -f", "feat/x", "forzado"},
+		{"force-with-lease", "git push --force-with-lease=feat/x origin feat/x", "feat/x", "forzado"},
+		{"refspec con +", "git push origin +feat/x", "feat/x", "forzado"},
+		{"push --all", "git push --all origin", "feat/x", "todas las ramas"},
+		{"borrar rama remota", "git push origin --delete feat/x", "feat/x", "borran ramas"},
+		{"git -C antes de push", "git -C repo push origin main", "feat/x", "rama protegida"},
+		{"encadenado tras &&", "go test ./... && git push origin main", "feat/x", "rama protegida"},
+		{"con variable de entorno", "GIT_TRACE=1 git push origin main", "feat/x", "rama protegida"},
+		{"merge de PR", "gh pr merge 14 --squash", "feat/x", "ningún agente hace merge"},
+		{"ver PR está permitido", "gh pr view 14", "feat/x", ""},
+		{"escribir stories.json con >", `echo '{}' > .rune/stories.json`, "feat/x", "rune story mark"},
+		{"sed -i sobre stories.json", "sed -i 's/false/true/' .rune/stories.json", "feat/x", "rune story mark"},
+		{"tee sobre stories.json", "cat x | tee .rune/stories.json", "feat/x", "rune story mark"},
+		{"leer stories.json está permitido", "cat .rune/stories.json", "feat/x", ""},
+		{"jq de lectura está permitido", "jq '.historias[0]' .rune/stories.json", "feat/x", ""},
+		{"rune story mark está permitido", "rune story mark EP-01-H1 -pasa=true", "feat/x", ""},
+		{"commit en main está permitido", "git commit -m 'chore: base'", "main", ""},
+		{"otros comandos", "go test ./...", "main", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := GuardBash(tt.command, protectedBranches, tt.branch)
+			checkDecision(t, d, tt.block)
+		})
+	}
+}
+
+func TestGuardEdit(t *testing.T) {
+	p := &spec.Project{Test: "go test ./...", Pruebas: []string{"*_test.go", "testdata/"}}
+	tests := []struct {
+		name  string
+		file  string
+		root  string
+		agent string
+		proj  *spec.Project
+		block string
+	}{
+		{"desarrollador edita código", "/repo/internal/pago.go", "/repo", "rune:desarrollador", p, ""},
+		{"desarrollador edita prueba", "/repo/internal/pago_test.go", "/repo", "rune:desarrollador", p, "prueba de QA"},
+		{"desarrollador sin prefijo", "/repo/pago_test.go", "/repo", "desarrollador", p, "prueba de QA"},
+		{"desarrollador edita testdata", "/repo/internal/testdata/banco.csv", "/repo", "rune:desarrollador", p, "prueba de QA"},
+		{"QA edita prueba", "/repo/internal/pago_test.go", "/repo", "rune:qa", p, ""},
+		{"orquestador edita prueba", "/repo/internal/pago_test.go", "/repo", "", p, ""},
+		{"ruta de Windows", `E:\Proyectos\app\internal\pago_test.go`, `e:\proyectos\app`, "rune:desarrollador", p, "prueba de QA"},
+		{"código en Windows", `E:\Proyectos\app\internal\pago.go`, `E:\Proyectos\app`, "rune:desarrollador", p, ""},
+		{"sin project.yaml no bloquea pruebas", "/repo/pago_test.go", "", "rune:desarrollador", nil, ""},
+		{"stories.json para cualquiera", "/repo/.rune/stories.json", "/repo", "", p, "rune story mark"},
+		{"stories.json en Windows", `E:\app\.rune\stories.json`, "", "rune:qa", nil, "rune story mark"},
+		{"otro stories.json está permitido", "/repo/docs/stories.json", "/repo", "", p, ""},
+		{"archivo fuera de la raíz", "/otro/pago_test.go", "/repo", "rune:desarrollador", p, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			checkDecision(t, GuardEdit(tt.file, tt.root, tt.proj, tt.agent), tt.block)
+		})
+	}
+}
+
+func TestIsTestFile(t *testing.T) {
+	tests := []struct {
+		rel      string
+		patterns []string
+		want     bool
+	}{
+		{"internal/pago_test.go", []string{"*_test.go"}, true},
+		{"internal/pago.go", []string{"*_test.go"}, false},
+		{"testdata/x.json", []string{"testdata/"}, true},
+		{"internal/testdata/x.json", []string{"testdata/"}, true},
+		{"internal/mytestdata/x.json", []string{"testdata/"}, false},
+		{"tests/test_pago.py", []string{"tests/*"}, true},
+		{"src/test_pago.py", []string{"test_*.py"}, true},
+		{"src/pago.py", []string{"test_*.py", "*_test.py"}, false},
+		{`internal\pago_test.go`, []string{"*_test.go"}, true},
+		{"web/src/Pago.spec.ts", []string{"*.spec.ts"}, true},
+	}
+	for _, tt := range tests {
+		if got := IsTestFile(tt.rel, tt.patterns); got != tt.want {
+			t.Errorf("IsTestFile(%q, %v) = %t, se esperaba %t", tt.rel, tt.patterns, got, tt.want)
+		}
+	}
+}
+
+func TestFormat(t *testing.T) {
+	p := &spec.Project{Test: "x", Format: "gofmt -w {archivo}"}
+	tests := []struct {
+		name     string
+		file     string
+		proj     *spec.Project
+		runErr   error
+		wantArgv string // vacío si no debe ejecutar nada
+		wantErr  bool
+	}{
+		{"formatea el archivo", "/repo/a b.go", p, nil, "gofmt|-w|/repo/a b.go", false},
+		{"sin format no ejecuta", "/repo/a.go", &spec.Project{Test: "x"}, nil, "", false},
+		{"sin proyecto no ejecuta", "/repo/a.go", nil, nil, "", false},
+		{"fuera de la raíz no ejecuta", "/otro/a.go", p, nil, "", false},
+		{"devuelve el error del formateador", "/repo/a.go", p, errors.New("falló"), "gofmt|-w|/repo/a.go", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			run := func(dir string, argv []string) error {
+				if dir != "/repo" {
+					t.Errorf("dir = %q, se esperaba /repo", dir)
+				}
+				got = argv
+				return tt.runErr
+			}
+			err := Format(tt.file, "/repo", tt.proj, run)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %t", err, tt.wantErr)
+			}
+			if strings.Join(got, "|") != tt.wantArgv {
+				t.Fatalf("argv = %q, se esperaba %q", strings.Join(got, "|"), tt.wantArgv)
+			}
+		})
+	}
+}
+
+func checkDecision(t *testing.T, d Decision, wantBlock string) {
+	t.Helper()
+	if wantBlock == "" {
+		if d.Block {
+			t.Fatalf("no debía bloquear, motivo: %s", d.Reason)
+		}
+		return
+	}
+	if !d.Block {
+		t.Fatalf("debía bloquear con %q", wantBlock)
+	}
+	if !strings.Contains(d.Reason, wantBlock) {
+		t.Fatalf("motivo %q no contiene %q", d.Reason, wantBlock)
+	}
+}

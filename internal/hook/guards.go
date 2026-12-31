@@ -1,0 +1,216 @@
+package hook
+
+import (
+	"path"
+	"strings"
+
+	"github.com/jcasmer/runeforge/internal/spec"
+)
+
+// GuardBash revisa un comando de terminal. Bloquea el push a una rama
+// protegida (explícita o la rama actual), el push forzado, el merge de un PR
+// y las escrituras a stories.json.
+func GuardBash(command string, protectedBranches []string, currentBranch string) Decision {
+	for _, seg := range segments(command) {
+		args := strings.Fields(seg)
+		args = skipEnv(args)
+		if len(args) == 0 {
+			continue
+		}
+
+		switch args[0] {
+		case "git":
+			if d := guardGit(args[1:], protectedBranches, currentBranch); d.Block {
+				return d
+			}
+		case "gh":
+			if len(args) >= 3 && args[1] == "pr" && args[2] == "merge" {
+				return block("Bloqueado por Runeforge: ningún agente hace merge. El merge lo hace una persona después de revisar el PR.")
+			}
+		}
+
+		if writesStories(seg, args) {
+			return block("Bloqueado por Runeforge: stories.json solo cambia con `rune story mark <id> -pasa=true|false`.")
+		}
+	}
+	return allow()
+}
+
+func guardGit(args, protectedBranches []string, currentBranch string) Decision {
+	// Salta opciones globales como -C <dir> o -c clave=valor.
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		if (args[0] == "-C" || args[0] == "-c") && len(args) > 1 {
+			args = args[2:]
+			continue
+		}
+		args = args[1:]
+	}
+	if len(args) == 0 || args[0] != "push" {
+		return allow()
+	}
+
+	var positional []string
+	for _, a := range args[1:] {
+		switch {
+		case a == "--force" || a == "-f" || strings.HasPrefix(a, "--force-with-lease") || a == "--force-if-includes":
+			return block("Bloqueado por Runeforge: no se hace push forzado. Crea un commit nuevo en tu rama.")
+		case a == "--all" || a == "--mirror":
+			return block("Bloqueado por Runeforge: push de todas las ramas. Haz push solo de tu rama de trabajo.")
+		case a == "--delete" || a == "-d":
+			return block("Bloqueado por Runeforge: no se borran ramas remotas desde un agente.")
+		case strings.HasPrefix(a, "-"):
+			continue
+		default:
+			positional = append(positional, a)
+		}
+	}
+
+	// positional[0] es el remoto; el resto, refspecs.
+	var targets []string
+	if len(positional) > 1 {
+		for _, ref := range positional[1:] {
+			if strings.HasPrefix(ref, "+") {
+				return block("Bloqueado por Runeforge: no se hace push forzado (refspec con +).")
+			}
+			dst := ref
+			if i := strings.LastIndex(ref, ":"); i >= 0 {
+				dst = ref[i+1:]
+			}
+			if dst == "HEAD" || dst == "" {
+				dst = currentBranch
+			}
+			targets = append(targets, strings.TrimPrefix(dst, "refs/heads/"))
+		}
+	} else {
+		targets = []string{currentBranch}
+	}
+
+	for _, t := range targets {
+		for _, p := range protectedBranches {
+			if t == p {
+				return blockf("Bloqueado por Runeforge: %s es una rama protegida. Trabaja en una rama feat/... y abre un PR.", p)
+			}
+		}
+	}
+	return allow()
+}
+
+// segments parte un comando en los comandos simples que encadena.
+func segments(command string) []string {
+	r := strings.NewReplacer("&&", "\n", "||", "\n", ";", "\n", "|", "\n", "&", "\n", "(", "\n", ")", "\n", "`", "\n", "$(", "\n")
+	return strings.Split(r.Replace(command), "\n")
+}
+
+// skipEnv quita las asignaciones VAR=valor al inicio de un comando.
+func skipEnv(args []string) []string {
+	for len(args) > 0 && strings.Contains(args[0], "=") && !strings.HasPrefix(args[0], "-") {
+		args = args[1:]
+	}
+	return args
+}
+
+var writers = map[string]bool{"tee": true, "mv": true, "cp": true, "rm": true, "truncate": true, "dd": true, "touch": true, "ln": true}
+
+// writesStories detecta un comando que escribe en stories.json por fuera de
+// rune story mark.
+func writesStories(seg string, args []string) bool {
+	if !strings.Contains(seg, "stories.json") {
+		return false
+	}
+	if args[0] == "rune" {
+		return false
+	}
+	if strings.Contains(seg, ">") || writers[args[0]] {
+		return true
+	}
+	for _, a := range args[1:] {
+		if (args[0] == "sed" || args[0] == "perl") && strings.HasPrefix(a, "-i") {
+			return true
+		}
+	}
+	return false
+}
+
+// GuardEdit revisa una edición de archivo. Bloquea editar .rune/stories.json
+// y que el desarrollador modifique las pruebas de QA.
+func GuardEdit(file, root string, p *spec.Project, agentType string) Decision {
+	norm := slash(file)
+	if strings.HasSuffix(strings.ToLower(norm), "/.rune/stories.json") {
+		return block("Bloqueado por Runeforge: stories.json solo cambia con `rune story mark <id> -pasa=true|false`.")
+	}
+	if p == nil || !isDeveloper(agentType) {
+		return allow()
+	}
+	rel, ok := relTo(root, file)
+	if !ok {
+		return allow()
+	}
+	if IsTestFile(rel, p.Pruebas) {
+		return blockf("Bloqueado por Runeforge: %s es una prueba de QA y el desarrollador no la modifica. Si la prueba está mal, explícalo en tu resumen para que QA la revise.", rel)
+	}
+	return allow()
+}
+
+// isDeveloper reconoce al subagente desarrollador con o sin el prefijo del
+// plugin (rune:desarrollador).
+func isDeveloper(agentType string) bool {
+	return agentType == "desarrollador" || strings.HasSuffix(agentType, ":desarrollador")
+}
+
+// IsTestFile dice si una ruta relativa a la raíz coincide con algún patrón
+// de pruebas. Un patrón que termina en / es una carpeta en cualquier nivel;
+// uno con / se compara con la ruta completa; uno sin / con el nombre del
+// archivo.
+func IsTestFile(rel string, patterns []string) bool {
+	rel = strings.TrimPrefix(slash(rel), "./")
+	base := path.Base(rel)
+	for _, pat := range patterns {
+		pat = slash(pat)
+		switch {
+		case strings.HasSuffix(pat, "/"):
+			dir := strings.TrimSuffix(pat, "/")
+			if strings.HasPrefix(rel, dir+"/") || strings.Contains(rel, "/"+dir+"/") {
+				return true
+			}
+		case strings.Contains(pat, "/"):
+			if ok, _ := path.Match(pat, rel); ok {
+				return true
+			}
+		default:
+			if ok, _ := path.Match(pat, base); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// slash pasa una ruta a barras normales, venga de Windows o no.
+func slash(p string) string { return strings.ReplaceAll(p, `\`, "/") }
+
+// relTo devuelve file relativo a root. Compara sin mayúsculas porque en
+// Windows E:\Proyectos y e:\proyectos son la misma carpeta.
+func relTo(root, file string) (string, bool) {
+	r := strings.TrimSuffix(slash(root), "/")
+	f := slash(file)
+	if r == "" || len(f) <= len(r)+1 || !strings.EqualFold(f[:len(r)], r) || f[len(r)] != '/' {
+		return "", false
+	}
+	return f[len(r)+1:], true
+}
+
+// Format ejecuta el comando format del proyecto sobre file, sin shell: la
+// ruta va como un solo argumento, así un nombre raro no se interpreta.
+func Format(file, root string, p *spec.Project, run func(dir string, argv []string) error) error {
+	if p == nil || p.Format == "" || file == "" {
+		return nil
+	}
+	if _, ok := relTo(root, file); !ok {
+		return nil
+	}
+	argv := strings.Fields(p.Format)
+	for i, a := range argv {
+		argv[i] = strings.ReplaceAll(a, "{archivo}", file)
+	}
+	return run(root, argv)
+}

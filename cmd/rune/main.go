@@ -8,8 +8,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/jcasmer/runeforge"
+	"github.com/jcasmer/runeforge/internal/hook"
 	"github.com/jcasmer/runeforge/internal/spec"
 )
 
@@ -21,13 +23,14 @@ Comandos:
   doctor                     comprueba que el proyecto esté listo para el flujo
   validate                   valida épicas, historias y project.yaml de una carpeta .rune
   story mark <id> -pasa=...  registra el resultado de un intento de una historia
+  hook <nombre>              ejecuta un hook de Claude Code (lee el JSON de stdin)
 `
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -44,6 +47,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return validate(args[1:], stdout, stderr)
 	case "story":
 		return story(args[1:], stdout, stderr)
+	case "hook":
+		if len(args) != 2 {
+			_, _ = fmt.Fprintf(stderr, "Uso: rune hook <%s>\n", strings.Join(spec.HookNames, "|"))
+			return 2
+		}
+		return hook.Run(args[1], stdin, stderr, hook.DefaultEnv())
 	case "-h", "--help", "help":
 		_, _ = fmt.Fprint(stdout, usage)
 		return 0
