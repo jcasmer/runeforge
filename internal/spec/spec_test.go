@@ -167,7 +167,7 @@ func TestValidateDir(t *testing.T) {
 
 // TestExampleIsValid mantiene el ejemplo del repositorio siempre válido.
 func TestExampleIsValid(t *testing.T) {
-	if errs := ValidateDir("../../examples/minimal/.runeforge", "../../skills"); len(errs) > 0 {
+	if errs := ValidateDir("../../examples/minimal/.rune", "../../skills"); len(errs) > 0 {
 		t.Fatalf("el ejemplo no es válido: %v", errors.Join(errs...))
 	}
 }

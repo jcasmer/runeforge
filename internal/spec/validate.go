@@ -51,7 +51,7 @@ func IsWorkflowSkill(skillMD []byte) (bool, error) {
 	return fields["disable-model-invocation"].Scalar == "true", nil
 }
 
-// ValidateDir valida una carpeta .runeforge: sus épicas en epics/*.md y, si
+// ValidateDir valida una carpeta .rune: sus épicas en epics/*.md y, si
 // existe, su stories.json. Devuelve todos los problemas encontrados.
 func ValidateDir(dir, skillsDir string) []error {
 	catalog, err := LoadSkillCatalog(skillsDir)

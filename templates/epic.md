@@ -9,7 +9,7 @@ listo_cuando:
 
 # EP-01: Nombre corto de la épica
 
-La escribe el planificador. El encabezado lo valida `runeforge validate`.
+La escribe el planificador. El encabezado lo valida `rune validate`.
 
 ## Qué entrega
 

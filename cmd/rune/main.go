@@ -1,4 +1,4 @@
-// Comando runeforge: la CLI del flujo agéntico.
+// Comando rune: la CLI del flujo agéntico.
 package main
 
 import (
@@ -11,11 +11,11 @@ import (
 	"github.com/jcasmer/runeforge/internal/spec"
 )
 
-const usage = `Uso: runeforge <comando> [opciones]
+const usage = `Uso: rune <comando> [opciones]
 
 Comandos:
   version    muestra la versión
-  validate   valida las épicas y historias de una carpeta .runeforge
+  validate   valida las épicas y historias de una carpeta .rune
 `
 
 func main() {
@@ -45,7 +45,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 func validate(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	dir := fs.String("dir", ".runeforge", "carpeta con epics/ y stories.json")
+	dir := fs.String("dir", ".rune", "carpeta con epics/ y stories.json")
 	skills := fs.String("skills", "skills", "carpeta del catálogo de skills")
 	if err := fs.Parse(args); err != nil {
 		return 2

@@ -26,7 +26,7 @@ jobs:
       - name: go test
         run: go test ./...
       - name: Validar el ejemplo
-        run: go run ./cmd/runeforge validate -dir examples/minimal/.runeforge -skills skills
+        run: go run ./cmd/rune validate -dir examples/minimal/.rune -skills skills
 
   plugin:
     name: Validar plugin

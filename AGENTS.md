@@ -15,7 +15,7 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 | `agents/` | Un archivo por rol: analista, ba, arquitecto, planificador, qa, desarrollador, tech-lead |
 | `hooks/` | Configuración de hooks (`hooks.json`) |
 | `templates/` | Plantillas de contexto, PRD, arquitectura, épica, revisión e historias |
-| `cmd/runeforge/` | CLI: `version` y `validate` |
+| `cmd/rune/` | CLI: `version` y `validate` |
 | `internal/spec/` | Lectura y validación de épicas e historias |
 | `examples/minimal/` | Ejemplo válido que el CI revisa en cada PR |
 | `manifest.go` | Lee `plugin.json` embebido para el código Go |
@@ -28,7 +28,7 @@ go vet ./...
 go test ./...
 golangci-lint run
 claude plugin validate .
-go run ./cmd/runeforge validate -dir examples/minimal/.runeforge -skills skills
+go run ./cmd/rune validate -dir examples/minimal/.rune -skills skills
 ```
 
 Todo lo anterior debe pasar antes de abrir un PR.

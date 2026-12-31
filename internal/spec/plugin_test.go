@@ -11,7 +11,7 @@ import (
 const (
 	pluginSkills = "../../skills"
 	pluginAgents = "../../agents"
-	pluginPrefix = "runeforge:"
+	pluginPrefix = "rune:"
 )
 
 // TestSkillsHaveCompleteHeader revisa que cada skill tenga nombre igual a su

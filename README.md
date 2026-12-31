@@ -33,9 +33,9 @@ Dentro de la sesión:
 
 | Comando | Qué hace |
 | --- | --- |
-| `/runeforge:status` | Muestra la versión cargada y sus componentes |
-| `/runeforge:feature <requerimiento>` | Contexto, PRD, arquitectura, épicas e historias, con dos aprobaciones tuyas |
-| `/runeforge:historia <id>` | QA escribe pruebas que fallan, el desarrollador implementa, se verifica y el tech lead revisa |
+| `/rune:status` | Muestra la versión cargada y sus componentes |
+| `/rune:feature <requerimiento>` | Contexto, PRD, arquitectura, épicas e historias, con dos aprobaciones tuyas |
+| `/rune:historia <id>` | QA escribe pruebas que fallan, el desarrollador implementa, se verifica y el tech lead revisa |
 
 ## Roles
 
@@ -51,10 +51,10 @@ Dentro de la sesión:
 
 Skills de stack: `go-hexagonal`, `go-practices`, `go-testing`, `postgres-migrations`, `vue-quasar` y `security-review`.
 
-Para validar las épicas e historias de una carpeta `.runeforge`:
+Para validar las épicas e historias de una carpeta `.rune`:
 
 ```bash
-go run ./cmd/runeforge validate -dir examples/minimal/.runeforge -skills skills
+go run ./cmd/rune validate -dir examples/minimal/.rune -skills skills
 ```
 
 Las plantillas de cada artefacto están en [`templates/`](templates).
