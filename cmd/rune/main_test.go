@@ -616,6 +616,32 @@ func TestSkillsFromBase(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(runeDir, "runs")); !os.IsNotExist(err) {
 		t.Fatal("una revisión no escribe el registro")
 	}
+
+	// Una skill del proyecto en main: su ruta sigue sirviendo cuando el
+	// comando ya terminó y borró el worktree.
+	git("checkout", "-q", "main")
+	write(".rune/skills/revision-pagos/SKILL.md", "---\nname: revision-pagos\ndescription: x\n---\nRevisa los montos.\n")
+	write(".rune/skills/revision-pagos/ejemplos.md", "ejemplo")
+	write(".rune/project.yaml", "skills_tech_lead: [revision-pagos]\n")
+	git("add", "-A")
+	git("commit", "-qm", "skill del proyecto")
+	git("checkout", "-q", "feat/ep-01-h1")
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"skills", "tech-lead", "-historia", "EP-01-H1", "-base", "main", "-dir", runeDir, "-skills", skills}, strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("%d %q", code, errOut.String())
+	}
+	first := strings.SplitN(strings.SplitN(out.String(), "\n", 2)[0], "\t", 2)
+	if first[0] != "revision-pagos" {
+		t.Fatalf("salida: %q", out.String())
+	}
+	body, err := os.ReadFile(first[1])
+	if err != nil || !strings.Contains(string(body), "Revisa los montos") {
+		t.Fatalf("la ruta impresa se puede leer después: %v %q", err, body)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(first[1]), "ejemplos.md")); err != nil {
+		t.Fatalf("se copia la carpeta completa de la skill: %v", err)
+	}
 	cmd := exec.Command("git", "worktree", "list")
 	cmd.Dir = root
 	if list, _ := cmd.Output(); strings.Count(string(list), "\n") != 1 {

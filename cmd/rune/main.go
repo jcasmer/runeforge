@@ -620,6 +620,14 @@ func skillsCmd(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
+	if *base != "" {
+		// El worktree se borra al terminar: las skills del proyecto se
+		// copian a una carpeta que sigue existiendo cuando el revisor las lee.
+		if skills, err = keepProjectSkills(skills); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
 	names := make([]string, 0, len(skills))
 	for _, s := range skills {
 		names = append(names, s.Nombre)
@@ -637,6 +645,32 @@ func skillsCmd(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "aviso: no se pudo registrar: %v\n", err)
 	}
 	return 0
+}
+
+// keepProjectSkills copia la carpeta de cada skill del proyecto a una carpeta
+// temporal que no se borra, y devuelve las rutas nuevas.
+func keepProjectSkills(skills []spec.Skill) ([]spec.Skill, error) {
+	var dst string
+	out := make([]spec.Skill, len(skills))
+	for i, s := range skills {
+		out[i] = s
+		if !s.Proyecto {
+			continue
+		}
+		if dst == "" {
+			d, err := os.MkdirTemp("", "rune-skills-")
+			if err != nil {
+				return nil, err
+			}
+			dst = d
+		}
+		to := filepath.Join(dst, s.Nombre)
+		if err := os.CopyFS(to, os.DirFS(filepath.Dir(s.Ruta))); err != nil {
+			return nil, fmt.Errorf("no se pudo copiar la skill %s: %w", s.Nombre, err)
+		}
+		out[i].Ruta = filepath.Join(to, "SKILL.md")
+	}
+	return out, nil
 }
 
 // runeDirAt abre ref en un worktree temporal y devuelve dónde queda la

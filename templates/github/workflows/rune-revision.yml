@@ -65,6 +65,21 @@ jobs:
           BODY: ${{ github.event.pull_request.body }}
         run: printf '# %s\n\n%s\n' "$TITLE" "$BODY" > rune-pr.md
 
+      # Las skills del tech lead las resuelve este paso fijo, desde la rama
+      # base y fuera del checkout: ni el autor del PR ni el agente eligen
+      # con qué skills se revisa. El agente no puede correr rune skills.
+      - name: Resolver las skills del tech lead
+        if: steps.cred.outputs.ok == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          : > "$RUNNER_TEMP/rune-skills.txt"
+          if id=$(rune story id -issue rune-pr.md 2>/dev/null); then
+            git clone --quiet --depth 1 https://github.com/jcasmer/runeforge.git "$RUNNER_TEMP/runeforge"
+            rune skills tech-lead -historia "$id" -base "origin/$BASE" -skills "$RUNNER_TEMP/runeforge/skills" > "$RUNNER_TEMP/rune-skills.txt" \
+              || echo "::warning::No se pudieron resolver las skills del tech lead; revisa sin ellas."
+          fi
+
       - uses: anthropics/claude-code-action@v1
         id: claude
         if: steps.cred.outputs.ok == 'true'
@@ -73,10 +88,10 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           plugin_marketplaces: "https://github.com/jcasmer/runeforge.git"
           plugins: "rune@runeforge"
-          prompt: "/rune:revisar-pr ${{ github.event.pull_request.base.ref }} rune-review.md"
+          prompt: "/rune:revisar-pr ${{ github.event.pull_request.base.ref }} rune-review.md ${{ runner.temp }}/rune-skills.txt"
           claude_args: >-
             --max-turns 80
-            --allowedTools "Read,Grep,Glob,Write,Agent,Task,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(rune review check:*),Bash(rune story status:*),Bash(rune skills:*)"
+            --allowedTools "Read,Grep,Glob,Write,Agent,Task,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(rune review check:*),Bash(rune story status:*)"
 
       # Si no hay veredicto, la sesión del agente queda como artefacto por 7
       # días para ver por qué paró (el log de la Action la oculta). Solo
