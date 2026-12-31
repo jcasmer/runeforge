@@ -66,6 +66,9 @@ func (s Server) Handler() http.Handler {
 	mux.HandleFunc("/api/approve", s.approve)
 	mux.HandleFunc("/api/decide", s.decide)
 	mux.HandleFunc("/api/restore", s.restore)
+	mux.HandleFunc("/api/fuentes/subir", s.uploadSource)
+	mux.HandleFunc("/api/fuentes/ruta", s.sourcePath)
+	mux.HandleFunc("/api/fuentes/preparar", s.prepareSources)
 	mux.Handle("/", http.FileServer(http.FS(s.Files)))
 	return localOnly(mux)
 }
@@ -254,7 +257,11 @@ func stageTitle(etapa string) string {
 }
 
 func decodeJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 64<<10))
+	return decodeJSONLimit(r, v, 64<<10)
+}
+
+func decodeJSONLimit(r *http.Request, v any, limit int64) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return fmt.Errorf("cuerpo inválido: %w", err)

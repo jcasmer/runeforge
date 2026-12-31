@@ -9,7 +9,7 @@ import (
 )
 
 const corpusIndex = `{"documentos":[
-  {"id":"doc-01","titulo":"Contrato de la API","origen":"docs/api.md","resumen":"doc-01.md"},
+  {"id":"doc-01","titulo":"Contrato de la API","origen":"docs/api.md","resumen":"doc-01.md","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
   {"id":"doc-02","titulo":"Reglas de facturación","origen":"mcp:google-drive:reglas","resumen":"doc-02.md"}
 ]}`
 
@@ -72,13 +72,15 @@ func TestCheckSources(t *testing.T) {
 	mustWrite(t, filepath.Join(runeDir, SourcesDir, SourcesIndex), `{"documentos":[
 		{"id":"doc-01","titulo":"","origen":"","resumen":"doc-01.md"},
 		{"id":"doc-01","titulo":"t","origen":"o","resumen":"doc-01.md"},
-		{"id":"doc-02","titulo":"t","origen":"o","resumen":"otro.md"}]}`)
+		{"id":"doc-02","titulo":"t","origen":"o","resumen":"otro.md"},
+		{"id":"doc-03","titulo":"t","origen":"o","resumen":"doc-03.md","sha256":"ABC"}]}`)
+	mustWrite(t, filepath.Join(runeDir, SourcesDir, "doc-03.md"), "x")
 	_, errs = CheckSources(runeDir)
 	joined := ""
 	for _, e := range errs {
 		joined += e.Error() + "\n"
 	}
-	for _, want := range []string{"falta el título", "falta el origen", "id repetido", "debe llamarse doc-02.md"} {
+	for _, want := range []string{"falta el título", "falta el origen", "id repetido", "debe llamarse doc-02.md", "sha256 inválido"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("falta %q en:\n%s", want, joined)
 		}

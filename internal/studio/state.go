@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jcasmer/runeforge/internal/fuentes"
 	"github.com/jcasmer/runeforge/internal/runlog"
 	"github.com/jcasmer/runeforge/internal/spec"
 )
@@ -99,6 +100,7 @@ type State struct {
 	Proyecto    string        `json:"proyecto"`
 	RamaActual  string        `json:"rama_actual,omitempty"`
 	Planeacion  []PlanStep    `json:"planeacion"`
+	Fuentes     *SourcesView  `json:"fuentes"`
 	Epicas      []EpicView    `json:"epicas"`
 	Historias   []StoryView   `json:"historias"`
 	Etapas      []Stage       `json:"etapas"`
@@ -134,6 +136,7 @@ func Build(o Options) (State, error) {
 	}
 	runeDir := filepath.Join(o.Root, ".rune")
 	st.Planeacion = planning(runeDir, &st.Avisos)
+	st.Fuentes = sourcesView(runeDir, &st.Avisos)
 
 	data, err := os.ReadFile(filepath.Join(runeDir, "stories.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -274,6 +277,9 @@ func planning(runeDir string, avisos *[]string) []PlanStep {
 			*avisos = append(*avisos, "project.yaml: "+err.Error())
 		}
 		declared = len(srcs) > 0
+	}
+	if inbox, _ := fuentes.InboxFiles(runeDir); len(inbox) > 0 {
+		declared = true
 	}
 	if declared || exists(spec.SourcesDir) {
 		steps = append([]PlanStep{{ID: "fuentes", Titulo: "Fuentes", Archivo: spec.SourcesDir + "/", Listo: exists(filepath.Join(spec.SourcesDir, spec.SourcesIndex)), Aprobable: true, Etapa: "analista"}}, steps...)

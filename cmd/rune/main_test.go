@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"net/http"
 	"net/http/httptest"
@@ -715,5 +716,91 @@ func TestFuentesCLI(t *testing.T) {
 	out.Reset()
 	if code := run([]string{"approval", "status", "fuentes", "-dir", runeDir}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("estado: %d %q", code, out.String())
+	}
+}
+
+func TestFuentesInboxCLI(t *testing.T) {
+	root := t.TempDir()
+	runeDir := filepath.Join(root, ".rune")
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	pdf := filepath.Join(outside, "Contrato marco.pdf")
+	docxPath := filepath.Join(outside, "reglas.docx")
+	rejectRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(rejectRoot, ".rune", "entrada"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rejectRoot, ".rune", "entrada", "viejo.doc"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeDocx(t, docxPath)
+	audio := filepath.Join(outside, "reunion.mp3")
+	for p, c := range map[string]string{pdf: "%PDF-1.7", audio: "x", filepath.Join(root, "docs", "api.md"): "# API"} {
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	steps := []struct {
+		name string
+		args []string
+		code int
+		out  string
+	}{
+		{"listar sin nada", []string{"fuentes", "listar", "-dir", runeDir}, 0, "Todavía no se preparó"},
+		{"subir un PDF y un audio", []string{"fuentes", "subir", "-dir", runeDir, pdf, audio}, 1, "Contrato marco.pdf"},
+		{"subir sin archivos", []string{"fuentes", "subir", "-dir", runeDir}, 2, "Uso"},
+		{"subir uno que no existe", []string{"fuentes", "subir", "-dir", runeDir, filepath.Join(outside, "no.pdf")}, 1, "no.pdf"},
+		{"agregar una carpeta", []string{"fuentes", "agregar", "-dir", runeDir, "docs/"}, 0, "Fuentes en project.yaml: 1"},
+		{"agregar un conector", []string{"fuentes", "agregar", "-dir", runeDir, "mcp:google-drive"}, 0, "mcp:google-drive"},
+		{"agregar una ruta que no existe", []string{"fuentes", "agregar", "-dir", runeDir, "nada/"}, 1, "no existe"},
+		{"agregar sin ruta", []string{"fuentes", "agregar", "-dir", runeDir}, 2, "Uso"},
+		{"subir un Word", []string{"fuentes", "subir", "-dir", runeDir, docxPath}, 0, "reglas.docx"},
+		{"preparar", []string{"fuentes", "preparar", "-dir", runeDir}, 0, "(convertido a texto)"},
+		{"listar después", []string{"fuentes", "listar", "-dir", runeDir}, 0, "lo lee el analista con el conector"},
+		{"preparar con un archivo rechazado", []string{"fuentes", "preparar", "-dir", filepath.Join(rejectRoot, ".rune")}, 0, "✗"},
+		{"quitar", []string{"fuentes", "quitar", "-dir", runeDir, "mcp:google-drive"}, 0, "Fuentes en project.yaml: 1"},
+		{"quitar una que no está", []string{"fuentes", "quitar", "-dir", runeDir, "otra"}, 1, "no está"},
+		{"subcomando desconocido", []string{"fuentes", "borrar"}, 2, "Uso"},
+	}
+	for _, tt := range steps {
+		var out, errOut strings.Builder
+		code := run(tt.args, strings.NewReader(""), &out, &errOut)
+		if code != tt.code || !strings.Contains(out.String()+errOut.String(), tt.out) {
+			t.Fatalf("%s: código %d\nstdout %q\nstderr %q", tt.name, code, out.String(), errOut.String())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(runeDir, "entrada", "Contrato marco.pdf")); err != nil {
+		t.Fatal("el PDF quedó en la bandeja")
+	}
+	if _, err := os.Stat(filepath.Join(runeDir, "entrada", "reunion.mp3")); !os.IsNotExist(err) {
+		t.Fatal("el audio no entra a la bandeja")
+	}
+	ignore, _ := os.ReadFile(filepath.Join(root, ".gitignore"))
+	if !strings.Contains(string(ignore), ".rune/entrada/") {
+		t.Fatal("la bandeja queda fuera de git")
+	}
+}
+
+func writeDocx(t *testing.T, path string) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	w, err := zw.Create("word/document.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(`<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>Hola</w:t></w:r></w:p></w:body></w:document>`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

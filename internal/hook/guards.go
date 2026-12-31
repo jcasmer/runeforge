@@ -51,6 +51,11 @@ func GuardBashAs(command string, protectedBranches []string, currentBranch strin
 			if len(args) > 2 && args[1] == "checkpoint" && args[2] == "restore" {
 				return block("Bloqueado por Runeforge: volver a un checkpoint descarta trabajo y es decisión de una persona. Explica por qué convendría y espera.")
 			}
+			// Qué entra a las fuentes lo decide una persona: el agente no
+			// sube archivos ni cambia las rutas que se leen.
+			if len(args) > 2 && args[1] == "fuentes" && (args[2] == "subir" || args[2] == "agregar" || args[2] == "quitar") {
+				return block("Bloqueado por Runeforge: qué entra a las fuentes lo decide una persona. Pídele que suba el archivo o agregue la ruta en Runeforge Studio o con `rune fuentes`.")
+			}
 			if len(args) > 2 && args[1] == "story" && args[2] == "decide" {
 				return block("Bloqueado por Runeforge: decidir sobre una historia es de una persona. Explica la situación y espera su decisión.")
 			}
@@ -68,6 +73,9 @@ func GuardBashAs(command string, protectedBranches []string, currentBranch strin
 		}
 		if writesProtected(seg, args, ".rune/runs/") {
 			return block("Bloqueado por Runeforge: el registro de .rune/runs/ lo escribe rune, no un agente.")
+		}
+		if writesProtected(seg, args, ".rune/entrada/") {
+			return block("Bloqueado por Runeforge: .rune/entrada tiene los originales que subió una persona; rune fuentes preparar es lo único que escribe ahí.")
 		}
 		if isDeveloper(agentType) && (writesProtected(seg, args, ".rune/project.yaml") || writesProtected(seg, args, ".rune/skills/")) {
 			return block("Bloqueado por Runeforge: el desarrollador no modifica project.yaml ni las skills del proyecto; deciden cómo se prueba y se revisa su trabajo.")
@@ -219,6 +227,9 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 	}
 	if runlog.IsLogPath(norm) {
 		return block("Bloqueado por Runeforge: el registro de .rune/runs/ lo escribe rune, no un agente.")
+	}
+	if strings.Contains(strings.ToLower(norm), "/.rune/entrada/") {
+		return block("Bloqueado por Runeforge: .rune/entrada tiene los originales que subió una persona; ningún agente los modifica.")
 	}
 	// project.yaml y .rune/skills deciden con qué skills trabajan QA y el
 	// tech lead: el desarrollador no puede cambiar quién lo revisa.
