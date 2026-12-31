@@ -270,13 +270,25 @@ func planning(runeDir string, avisos *[]string) []PlanStep {
 	}
 	// La recolección es opcional: aparece si ya hay corpus o si project.yaml
 	// declara fuentes.
+	// project.yaml se lee una vez: si no se puede interpretar, sale un solo
+	// aviso y no uno por cada cosa que se lee de él.
 	declared := false
+	var stages map[string][]string
 	if data, err := os.ReadFile(filepath.Join(runeDir, "project.yaml")); err == nil {
-		srcs, err := spec.ProjectSources(data)
-		if err != nil {
+		if _, err := spec.ParseFlatYAML(data); err != nil {
 			*avisos = append(*avisos, "project.yaml: "+err.Error())
+		} else {
+			srcs, err := spec.ProjectSources(data)
+			if err != nil {
+				*avisos = append(*avisos, "project.yaml: "+err.Error())
+			}
+			declared = len(srcs) > 0
+			var errs []error
+			stages, errs = spec.StageSkills(data)
+			for _, e := range errs {
+				*avisos = append(*avisos, "project.yaml: "+e.Error())
+			}
 		}
-		declared = len(srcs) > 0
 	}
 	if inbox, _ := fuentes.InboxFiles(runeDir); len(inbox) > 0 {
 		declared = true
@@ -285,14 +297,8 @@ func planning(runeDir string, avisos *[]string) []PlanStep {
 		steps = append([]PlanStep{{ID: "fuentes", Titulo: "Fuentes", Archivo: spec.SourcesDir + "/", Listo: exists(filepath.Join(spec.SourcesDir, spec.SourcesIndex)), Aprobable: true, Etapa: "analista"}}, steps...)
 	}
 	// Las skills que project.yaml asigna a cada etapa de la planeación.
-	if data, err := os.ReadFile(filepath.Join(runeDir, "project.yaml")); err == nil {
-		stages, errs := spec.StageSkills(data)
-		for _, e := range errs {
-			*avisos = append(*avisos, "project.yaml: "+e.Error())
-		}
-		for i := range steps {
-			steps[i].Skills = stages[steps[i].Etapa]
-		}
+	for i := range steps {
+		steps[i].Skills = stages[steps[i].Etapa]
 	}
 	for i := range steps {
 		if !steps[i].Aprobable {

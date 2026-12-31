@@ -191,3 +191,78 @@ func TestProjectSources(t *testing.T) {
 		}
 	}
 }
+
+func TestSourcesSymlink(t *testing.T) {
+	runeDir := writeCorpus(t)
+	outside := filepath.Join(t.TempDir(), "fuera.md")
+	mustWrite(t, outside, "texto de fuera")
+	summary := filepath.Join(runeDir, SourcesDir, "doc-02.md")
+	if err := os.Remove(summary); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, summary); err != nil {
+		t.Skip("sin enlaces simbólicos")
+	}
+	_, errs := CheckSources(runeDir)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "no es un archivo normal") {
+		t.Fatalf("un resumen que es un enlace se rechaza: %v", errs)
+	}
+	if _, err := Approve(runeDir, "fuentes", "Juan", "", time.Now()); err == nil || !strings.Contains(err.Error(), "no es un archivo normal") {
+		t.Fatalf("el hash tampoco sigue enlaces: %v", err)
+	}
+	if text, _ := SourcesText(runeDir); strings.Contains(text, "texto de fuera") {
+		t.Fatal("el texto para revisar no sigue enlaces")
+	}
+	index := filepath.Join(runeDir, SourcesDir, SourcesIndex)
+	if err := os.Rename(index, index+".bak"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(index+".bak", index); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs := CheckSources(runeDir); len(errs) != 1 || !strings.Contains(errs[0].Error(), "no es un archivo normal") {
+		t.Fatalf("un índice que es un enlace: %v", errs)
+	}
+}
+
+func TestApproveFiles(t *testing.T) {
+	runeDir := writeCorpus(t)
+	files, errs := CheckSources(runeDir)
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	a, err := ApproveFiles(runeDir, "fuentes", files, "Juan", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, st, _ := ApprovalStatus(runeDir, "fuentes"); st != ApprovalApproved {
+		t.Fatalf("el hash de lo revisado coincide con la carpeta: %v %+v", st, a)
+	}
+	// Si el corpus cambió entre la revisión y la aprobación, la aprobación
+	// nace vencida: aprueba lo que se revisó, no lo que hay ahora.
+	files["doc-01.md"] = []byte("otra cosa")
+	if _, err := ApproveFiles(runeDir, "fuentes", files, "Juan", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, st, _ := ApprovalStatus(runeDir, "fuentes"); st != ApprovalStale {
+		t.Fatalf("estado %v", st)
+	}
+	for name, tc := range map[string]struct {
+		etapa string
+		files map[string][]byte
+		want  string
+	}{
+		"etapa desconocida": {"diseño", files, "etapa desconocida"},
+		"etapa de archivo":  {"prd", files, "aprueba un archivo"},
+		"sin archivos":      {"fuentes", nil, "vacía"},
+		"sin quién":         {"fuentes", files, "falta quién"},
+	} {
+		por := "Juan"
+		if name == "sin quién" {
+			por = " "
+		}
+		if _, err := ApproveFiles(runeDir, tc.etapa, tc.files, por, "", time.Now()); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

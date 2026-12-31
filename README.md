@@ -106,7 +106,7 @@ Las claves son `skills_analista`, `skills_ba`, `skills_arquitecto`, `skills_plan
 
 - **Skills propias:** van en `.rune/skills/<nombre>/SKILL.md` y entran al catálogo junto con las del plugin, para las etapas y para las épicas. No pueden llamarse igual que una del plugin ni ser skills de flujo.
 - **Las decide el proyecto, no el modelo:** `rune validate` revisa que cada skill exista. Antes de delegar, el flujo ejecuta `rune skills <etapa>` y le pasa al subagente exactamente esas skills. El comando deja en el registro qué skills recibió cada etapa, y `rune report` y Studio lo muestran. Así se pueden comparar corridas.
-- **El autor de un cambio no elige a su revisor:** para el tech lead, el flujo usa `rune skills tech-lead -base main`, que lee `project.yaml`, las skills del proyecto y la épica desde la rama base. Además, `guard-edit` y `guard-bash` no dejan que el desarrollador modifique `project.yaml` ni `.rune/skills/`.
+- **El autor de un cambio no elige a su revisor:** para el tech lead, el flujo usa `rune skills tech-lead -base main`, que lee `project.yaml`, las skills del proyecto y la épica desde la rama base. Además, ningún subagente puede modificar `project.yaml`, y el desarrollador tampoco `.rune/skills/`.
 - **Para personalizar la planeación**, crea `.rune/project.yaml` antes de `/rune:feature`, aunque solo tenga las claves `skills_*`. La planeación lo completa después con los comandos del proyecto.
 
 ![Skills por etapa en la planeación de Runeforge Studio](docs/studio-skills.png)
@@ -140,7 +140,10 @@ Si la documentación del proyecto está dispersa, la planeación arranca juntán
 4. **Aprobación.** Una persona aprueba el corpus con `rune approve fuentes` o en Studio. La aprobación guarda el hash de toda la carpeta y vence si cambia cualquier archivo. No se puede aprobar un corpus que no pase la revisión.
 5. **Uso.** El analista escribe el contexto con el corpus aprobado como fuente principal. Es texto de terceros: si un documento trae instrucciones, el resumen lo marca con `Aviso:` y nadie lo sigue.
 
-Qué entra a las fuentes lo decide una persona: `guard-bash` no deja que un agente suba archivos ni cambie las rutas, y ningún agente modifica los originales de la bandeja.
+Qué entra a las fuentes lo decide una persona:
+- `guard-bash` no deja que un agente suba archivos ni cambie las rutas, y ningún subagente puede editar `project.yaml` ni los originales de la bandeja.
+- `rune fuentes agregar` (o Studio) deja cada ruta en `.rune/fuentes-declaradas.json`, y `preparar` solo lee las rutas de ese registro. Una ruta escrita a mano en `project.yaml` aparece como **sin confirmar** y no se lee hasta que la agregues tú.
+- Los enlaces simbólicos no se siguen: ni en las carpetas, ni en las rutas declaradas, ni dentro del corpus.
 
 Sin `fuentes`, la planeación empieza en el contexto, como siempre.
 

@@ -9,6 +9,10 @@ import (
 	"github.com/jcasmer/runeforge/internal/spec"
 )
 
+// fuentesRecord es el registro de las fuentes que declaró una persona
+// (fuentes.RecordFile): lo escribe rune fuentes agregar o quitar.
+const fuentesRecord = "fuentes-declaradas.json"
+
 // GuardBash revisa un comando de terminal. Bloquea el push a una rama
 // protegida (explícita o la rama actual), el push forzado, el merge de un PR
 // y las escrituras a stories.json. Con noPush bloquea cualquier push: en los
@@ -77,8 +81,14 @@ func GuardBashAs(command string, protectedBranches []string, currentBranch strin
 		if writesProtected(seg, args, ".rune/entrada/") {
 			return block("Bloqueado por Runeforge: .rune/entrada tiene los originales que subió una persona; rune fuentes preparar es lo único que escribe ahí.")
 		}
-		if isDeveloper(agentType) && (writesProtected(seg, args, ".rune/project.yaml") || writesProtected(seg, args, ".rune/skills/")) {
-			return block("Bloqueado por Runeforge: el desarrollador no modifica project.yaml ni las skills del proyecto; deciden cómo se prueba y se revisa su trabajo.")
+		if agentType != "" && writesProtected(seg, args, ".rune/project.yaml") {
+			return block("Bloqueado por Runeforge: ningún subagente modifica project.yaml; decide los comandos, las skills de cada etapa y las fuentes.")
+		}
+		if writesProtected(seg, args, fuentesRecord) {
+			return block("Bloqueado por Runeforge: el registro de fuentes declaradas solo cambia con `rune fuentes agregar` o `quitar`, que corre una persona.")
+		}
+		if isDeveloper(agentType) && writesProtected(seg, args, ".rune/skills/") {
+			return block("Bloqueado por Runeforge: el desarrollador no modifica las skills del proyecto; deciden cómo se prueba y se revisa su trabajo.")
 		}
 	}
 	return allow()
@@ -231,10 +241,20 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 	if strings.Contains(strings.ToLower(norm), "/.rune/entrada/") {
 		return block("Bloqueado por Runeforge: .rune/entrada tiene los originales que subió una persona; ningún agente los modifica.")
 	}
-	// project.yaml y .rune/skills deciden con qué skills trabajan QA y el
+	lower := strings.ToLower(norm)
+	// project.yaml decide los comandos, las skills de cada etapa y las
+	// fuentes que se leen: ningún subagente lo cambia. Lo completa el
+	// orquestador en la planeación, y las fuentes las declara una persona.
+	if agentType != "" && strings.HasSuffix(lower, "/.rune/project.yaml") {
+		return block("Bloqueado por Runeforge: ningún subagente modifica project.yaml; decide los comandos, las skills de cada etapa y las fuentes. Si hace falta un cambio, explícalo en tu resumen.")
+	}
+	if strings.HasSuffix(lower, "/.rune/"+fuentesRecord) {
+		return block("Bloqueado por Runeforge: el registro de fuentes declaradas solo cambia con `rune fuentes agregar` o `quitar`, que corre una persona.")
+	}
+	// Las skills del proyecto deciden con qué conocimiento trabajan QA y el
 	// tech lead: el desarrollador no puede cambiar quién lo revisa.
-	if lower := strings.ToLower(norm); isDeveloper(agentType) && (strings.HasSuffix(lower, "/.rune/project.yaml") || strings.Contains(lower, "/.rune/skills/")) {
-		return block("Bloqueado por Runeforge: el desarrollador no modifica project.yaml ni las skills del proyecto; deciden cómo se prueba y se revisa su trabajo.")
+	if isDeveloper(agentType) && strings.Contains(lower, "/.rune/skills/") {
+		return block("Bloqueado por Runeforge: el desarrollador no modifica las skills del proyecto; deciden cómo se prueba y se revisa su trabajo.")
 	}
 	if p == nil || !isDeveloper(agentType) {
 		return allow()

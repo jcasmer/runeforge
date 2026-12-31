@@ -1,6 +1,8 @@
 package fuentes
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -23,11 +25,15 @@ func AddSource(root, runeDir, src string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if slices.Contains(list, src) {
-		return list, nil
+	if !slices.Contains(list, src) {
+		list = append(list, src)
+		if err := writeSources(runeDir, list); err != nil {
+			return nil, err
+		}
 	}
-	list = append(list, src)
-	return list, writeSources(runeDir, list)
+	// Agregar una fuente que ya estaba en project.yaml la confirma: así una
+	// persona valida una ruta que alguien escribió a mano.
+	return list, recordSource(runeDir, src, true)
 }
 
 // RemoveSource quita una fuente de project.yaml. No borra ningún archivo.
@@ -42,7 +48,62 @@ func RemoveSource(runeDir, src string) ([]string, error) {
 		return nil, fmt.Errorf("%q no está en las fuentes", src)
 	}
 	list = slices.Delete(list, i, i+1)
-	return list, writeSources(runeDir, list)
+	if err := writeSources(runeDir, list); err != nil {
+		return nil, err
+	}
+	return list, recordSource(runeDir, src, false)
+}
+
+// RecordFile guarda, dentro de .rune, las fuentes que declaró una persona
+// con rune fuentes agregar (o en Studio). preparar solo lee esas: una ruta
+// que alguien escribió a mano en project.yaml no entra hasta que una
+// persona la confirme. Los hooks impiden que un agente lo edite.
+const RecordFile = "fuentes-declaradas.json"
+
+type record struct {
+	Fuentes []string `json:"fuentes"`
+}
+
+// Confirmed devuelve las fuentes que declaró una persona.
+func Confirmed(runeDir string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(runeDir, RecordFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var r record
+	if err := dec.Decode(&r); err != nil {
+		return nil, fmt.Errorf("%s inválido: %w", RecordFile, err)
+	}
+	return r.Fuentes, nil
+}
+
+func recordSource(runeDir, src string, add bool) error {
+	list, err := Confirmed(runeDir)
+	if err != nil {
+		return err
+	}
+	i := slices.Index(list, src)
+	switch {
+	case add && i < 0:
+		list = append(list, src)
+	case !add && i >= 0:
+		list = slices.Delete(list, i, i+1)
+	default:
+		return nil
+	}
+	if list == nil {
+		list = []string{}
+	}
+	data, err := json.MarshalIndent(record{Fuentes: list}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(runeDir, RecordFile), append(data, '\n'), 0o644)
 }
 
 func checkSource(root, src string) error {

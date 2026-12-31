@@ -42,9 +42,12 @@ func Who(root string) string {
 // corpus con un secreto o fuera de su esquema.
 func Approve(runeDir, etapa, por, nota string) (spec.Approval, error) {
 	if etapa == "fuentes" {
-		if errs := CheckCorpus(runeDir); len(errs) > 0 {
+		// Se revisa y se aprueba sobre la misma lectura del corpus.
+		files, errs := checkCorpus(runeDir)
+		if len(errs) > 0 {
 			return spec.Approval{}, fmt.Errorf("el corpus tiene problemas; corrígelos antes de aprobar: %w", errors.Join(errs...))
 		}
+		return spec.ApproveFiles(runeDir, etapa, files, por, nota, time.Now())
 	}
 	return spec.Approve(runeDir, etapa, por, nota, time.Now())
 }
@@ -52,6 +55,11 @@ func Approve(runeDir, etapa, por, nota string) (spec.Approval, error) {
 // CheckCorpus revisa el corpus de la recolección: su estructura y que ningún
 // archivo tenga un secreto.
 func CheckCorpus(runeDir string) []error {
+	_, errs := checkCorpus(runeDir)
+	return errs
+}
+
+func checkCorpus(runeDir string) (map[string][]byte, []error) {
 	files, errs := spec.CheckSources(runeDir)
 	names := make([]string, 0, len(files))
 	for n := range files {
@@ -63,7 +71,7 @@ func CheckCorpus(runeDir string) []error {
 			errs = append(errs, fmt.Errorf("%s parece tener un secreto (%s): quítalo del corpus", n, kind))
 		}
 	}
-	return errs
+	return files, errs
 }
 
 // Decide aplica la decisión sobre una historia y la deja en su registro.

@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -62,6 +63,9 @@ type File struct {
 type Manifest struct {
 	Archivos   []File   `json:"archivos"`
 	Conectores []string `json:"conectores,omitempty"` // fuentes mcp:, que lee el analista con el conector
+	// Rutas de project.yaml que ninguna persona declaró con rune fuentes
+	// agregar o en Studio: no se leen hasta que alguien las confirme.
+	SinConfirmar []string `json:"sin_confirmar,omitempty"`
 }
 
 var kinds = map[string]string{
@@ -123,17 +127,26 @@ func Prepare(root, runeDir string) (Manifest, error) {
 		return Manifest{}, err
 	}
 
-	sources, err := Declared(runeDir)
+	declared, err := Declared(runeDir)
+	if err != nil {
+		return Manifest{}, err
+	}
+	confirmed, err := Confirmed(runeDir)
 	if err != nil {
 		return Manifest{}, err
 	}
 	var m Manifest
+	var sources []string
+	for _, src := range declared {
+		if slices.Contains(confirmed, src) {
+			sources = append(sources, src)
+		} else {
+			m.SinConfirmar = append(m.SinConfirmar, src)
+		}
+	}
 	files, err := collect(root, inbox, sources, &m)
 	if err != nil {
 		return Manifest{}, err
-	}
-	if len(files) > MaxFiles {
-		return Manifest{}, fmt.Errorf("hay %d archivos en las fuentes; el máximo es %d: quita lo que no haga falta", len(files), MaxFiles)
 	}
 
 	used := map[string]bool{}
@@ -152,7 +165,8 @@ func Prepare(root, runeDir string) (Manifest, error) {
 func collect(root, inbox string, sources []string, m *Manifest) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
-	add := func(p string) {
+	errTooMany := fmt.Errorf("hay más de %d archivos en las fuentes: quita lo que no haga falta", MaxFiles)
+	add := func(p string) error {
 		if abs, err := filepath.Abs(p); err == nil {
 			p = abs
 		}
@@ -160,6 +174,12 @@ func collect(root, inbox string, sources []string, m *Manifest) ([]string, error
 			seen[p] = true
 			out = append(out, p)
 		}
+		// El recorrido se corta apenas pasa el límite: una carpeta enorme
+		// no se recorre entera.
+		if len(out) > MaxFiles {
+			return errTooMany
+		}
+		return nil
 	}
 	walk := func(dir string) error {
 		return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -179,8 +199,7 @@ func collect(root, inbox string, sources []string, m *Manifest) ([]string, error
 			if d.Type()&fs.ModeSymlink != 0 {
 				return nil // un enlace podría sacar la lectura fuera de la fuente
 			}
-			add(p)
-			return nil
+			return add(p)
 		})
 	}
 	if err := walk(inbox); err != nil {
@@ -195,16 +214,19 @@ func collect(root, inbox string, sources []string, m *Manifest) ([]string, error
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(root, p)
 		}
-		info, err := os.Stat(p)
+		info, err := os.Lstat(strings.TrimRight(p, `/\`))
 		if err != nil {
 			return nil, fmt.Errorf("la fuente %s no existe: %w", src, err)
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return nil, fmt.Errorf("la fuente %s es un enlace simbólico: declara la ruta real", src)
 		}
 		if info.IsDir() {
 			if err := walk(p); err != nil {
 				return nil, err
 			}
-		} else {
-			add(p)
+		} else if err := add(p); err != nil {
+			return nil, err
 		}
 	}
 	sort.Strings(out)
@@ -213,6 +235,16 @@ func collect(root, inbox string, sources []string, m *Manifest) ([]string, error
 
 func prepareFile(p, texts string, used map[string]bool) File {
 	f := File{Origen: p, Tipo: Kind(p)}
+	// El tamaño se mira antes de leer: un archivo enorme no se carga.
+	info, err := os.Stat(p)
+	if err != nil {
+		f.Estado, f.Motivo = Rechazada, "no se pudo leer: "+err.Error()
+		return f
+	}
+	if info.Size() > MaxFileSize {
+		f.Estado, f.Motivo = Rechazada, fmt.Sprintf("pesa %d MB; el máximo es %d MB", info.Size()>>20, MaxFileSize>>20)
+		return f
+	}
 	data, err := os.ReadFile(p)
 	if err != nil {
 		f.Estado, f.Motivo = Rechazada, "no se pudo leer: "+err.Error()
@@ -220,10 +252,6 @@ func prepareFile(p, texts string, used map[string]bool) File {
 	}
 	sum := sha256.Sum256(data)
 	f.SHA256 = hex.EncodeToString(sum[:])
-	if len(data) > MaxFileSize {
-		f.Estado, f.Motivo = Rechazada, fmt.Sprintf("pesa %d MB; el máximo es %d MB", len(data)>>20, MaxFileSize>>20)
-		return f
-	}
 
 	switch f.Tipo {
 	case "texto", "pdf", "imagen":

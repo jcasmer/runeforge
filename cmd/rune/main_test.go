@@ -753,7 +753,7 @@ func TestFuentesInboxCLI(t *testing.T) {
 		{"subir sin archivos", []string{"fuentes", "subir", "-dir", runeDir}, 2, "Uso"},
 		{"subir uno que no existe", []string{"fuentes", "subir", "-dir", runeDir, filepath.Join(outside, "no.pdf")}, 1, "no.pdf"},
 		{"agregar una carpeta", []string{"fuentes", "agregar", "-dir", runeDir, "docs/"}, 0, "Fuentes en project.yaml: 1"},
-		{"agregar un conector", []string{"fuentes", "agregar", "-dir", runeDir, "mcp:google-drive"}, 0, "mcp:google-drive"},
+		{"agregar un conector con -dir al final", []string{"fuentes", "agregar", "mcp:google-drive", "-dir", runeDir}, 0, "mcp:google-drive"},
 		{"agregar una ruta que no existe", []string{"fuentes", "agregar", "-dir", runeDir, "nada/"}, 1, "no existe"},
 		{"agregar sin ruta", []string{"fuentes", "agregar", "-dir", runeDir}, 2, "Uso"},
 		{"subir un Word", []string{"fuentes", "subir", "-dir", runeDir, docxPath}, 0, "reglas.docx"},
@@ -802,5 +802,18 @@ func writeDocx(t *testing.T, path string) {
 	}
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFlagsFirst(t *testing.T) {
+	for _, tt := range []struct{ in, want []string }{
+		{[]string{"docs/", "-dir", "x"}, []string{"-dir", "x", "docs/"}},
+		{[]string{"--dir=x", "a", "b"}, []string{"--dir=x", "a", "b"}},
+		{[]string{"a", "-dir"}, []string{"-dir", "a"}},
+		{[]string{"a", "--", "-dir", "x"}, []string{"a", "--", "-dir", "x"}},
+	} {
+		if got := flagsFirst(tt.in, "dir"); strings.Join(got, " ") != strings.Join(tt.want, " ") {
+			t.Errorf("%v: %v", tt.in, got)
+		}
 	}
 }

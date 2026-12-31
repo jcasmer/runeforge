@@ -626,6 +626,25 @@ func TestPlanningSources(t *testing.T) {
 	}
 }
 
+func TestPlanningProjectYAMLOnce(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, ".rune", "stories.json"), storiesMain)
+	mustWrite(t, filepath.Join(root, ".rune", "project.yaml"), "fuentes: [\n")
+	st, err := Build(Options{Root: root, Git: fakeGit("main", nil, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, a := range st.Avisos {
+		if strings.HasPrefix(a, "project.yaml:") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("un project.yaml ilegible da un solo aviso: %v", st.Avisos)
+	}
+}
+
 // gitRepo crea un repo real con una rama de historia.
 func gitRepo(t *testing.T) (string, Runner) {
 	t.Helper()
@@ -900,6 +919,10 @@ func TestServerSources(t *testing.T) {
 		t.Fatalf("quitar ruta: %d %s", rec.Code, rec.Body.String())
 	}
 	mustWrite(t, filepath.Join(runeDir, "project.yaml"), "fuentes:\n  - \"no-existe/\"\n")
+	if rec := post(h, "/api/fuentes/preparar", `{}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), "1 sin confirmar") {
+		t.Fatalf("una ruta escrita a mano queda sin confirmar: %d %s", rec.Code, rec.Body.String())
+	}
+	mustWrite(t, filepath.Join(runeDir, "fuentes-declaradas.json"), `{"fuentes":["no-existe/"]}`)
 	if rec := post(h, "/api/fuentes/preparar", `{}`); rec.Code != 400 || !strings.Contains(rec.Body.String(), "no existe") {
 		t.Fatalf("preparar con una fuente que no existe: %d %s", rec.Code, rec.Body.String())
 	}

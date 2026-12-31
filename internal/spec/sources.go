@@ -63,9 +63,12 @@ func ParseSources(data []byte) ([]Source, error) {
 // contenido) para que quien llama busque secretos, y todos los problemas.
 func CheckSources(runeDir string) (map[string][]byte, []error) {
 	dir := filepath.Join(runeDir, SourcesDir)
-	data, err := os.ReadFile(filepath.Join(dir, SourcesIndex))
+	data, err := readRegular(filepath.Join(dir, SourcesIndex))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, []error{fmt.Errorf("falta .rune/%s/%s", SourcesDir, SourcesIndex)}
+	}
+	if errors.Is(err, errNotRegular) {
+		return nil, []error{fmt.Errorf("%s no es un archivo normal (¿un enlace simbólico?)", SourcesIndex)}
 	}
 	if err != nil {
 		return nil, []error{err}
@@ -84,6 +87,7 @@ func CheckSources(runeDir string) (map[string][]byte, []error) {
 		errs = append(errs, fmt.Errorf("el índice tiene %d documentos; el máximo es %d", len(docs), MaxSources))
 	}
 	seen := map[string]bool{}
+	listed := map[string]bool{SourcesIndex: true} // archivos que el índice nombra
 	for i, d := range docs {
 		where := fmt.Sprintf("documento %d", i+1)
 		if d.ID != "" {
@@ -111,8 +115,12 @@ func CheckSources(runeDir string) (map[string][]byte, []error) {
 			errs = append(errs, fmt.Errorf("%s: el resumen debe llamarse %s.md", where, d.ID))
 			continue
 		}
-		body, err := os.ReadFile(filepath.Join(dir, d.Resumen))
+		listed[d.Resumen] = true
+		body, err := readRegular(filepath.Join(dir, d.Resumen))
 		switch {
+		case errors.Is(err, errNotRegular):
+			errs = append(errs, fmt.Errorf("%s: el resumen %s no es un archivo normal (¿un enlace simbólico?): el corpus tiene que estar completo dentro de .rune/fuentes", where, d.Resumen))
+			continue
 		case errors.Is(err, os.ErrNotExist):
 			errs = append(errs, fmt.Errorf("%s: falta el resumen %s", where, d.Resumen))
 			continue
@@ -132,7 +140,7 @@ func CheckSources(runeDir string) (map[string][]byte, []error) {
 		return files, append(errs, err)
 	}
 	for _, e := range entries {
-		if _, ok := files[e.Name()]; ok {
+		if listed[e.Name()] {
 			continue
 		}
 		kind := "archivo"
@@ -160,7 +168,7 @@ func SourcesText(runeDir string) (string, error) {
 	fmt.Fprintf(&b, "Corpus de la recolección: %d documento(s).\n", len(docs))
 	for _, d := range docs {
 		fmt.Fprintf(&b, "\n## %s: %s\nOrigen: %s\n\n", d.ID, d.Titulo, d.Origen)
-		body, err := os.ReadFile(filepath.Join(dir, filepath.Base(d.Resumen)))
+		body, err := readRegular(filepath.Join(dir, filepath.Base(d.Resumen)))
 		if err != nil {
 			b.WriteString("(falta el resumen)\n")
 			continue
@@ -171,36 +179,65 @@ func SourcesText(runeDir string) (string, error) {
 	return b.String(), nil
 }
 
-// dirHash calcula un hash estable de una carpeta: cada archivo, ordenado por
-// ruta, con su ruta y su contenido. Cambiar, agregar o quitar un archivo
-// cambia el hash.
+var errNotRegular = errors.New("no es un archivo normal")
+
+// readRegular lee un archivo solo si es un archivo normal: no sigue enlaces
+// simbólicos, que sacarían la lectura fuera de la carpeta.
+func readRegular(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errNotRegular
+	}
+	return os.ReadFile(path)
+}
+
+// HashFiles calcula el hash estable de un conjunto de archivos (ruta con
+// barras / y contenido): ordenados por ruta, cada uno con su ruta, su largo y
+// su contenido. Cambiar, agregar o quitar un archivo cambia el hash.
+func HashFiles(files map[string][]byte) string {
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	h := sha256.New()
+	for _, n := range names {
+		_, _ = fmt.Fprintf(h, "%s\x00%d\x00", n, len(files[n]))
+		h.Write(files[n])
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// dirHash calcula el hash de una carpeta con HashFiles. Un enlace simbólico
+// o algo que no sea un archivo normal es un error.
 func dirHash(dir string) (string, int, error) {
-	var paths []string
+	files := map[string][]byte{}
 	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() {
-			paths = append(paths, p)
+		if d.IsDir() {
+			return nil
 		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		data, err := readRegular(p)
+		if errors.Is(err, errNotRegular) {
+			return fmt.Errorf("%s no es un archivo normal (¿un enlace simbólico?)", filepath.ToSlash(rel))
+		}
+		if err != nil {
+			return err
+		}
+		files[filepath.ToSlash(rel)] = data
 		return nil
 	})
 	if err != nil {
 		return "", 0, err
 	}
-	sort.Strings(paths)
-	h := sha256.New()
-	for _, p := range paths {
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return "", 0, err
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return "", 0, err
-		}
-		_, _ = fmt.Fprintf(h, "%s\x00%d\x00", filepath.ToSlash(rel), len(data))
-		h.Write(data)
-	}
-	return hex.EncodeToString(h.Sum(nil)), len(paths), nil
+	return HashFiles(files), len(files), nil
 }
