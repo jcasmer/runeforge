@@ -106,7 +106,7 @@ Las claves son `skills_analista`, `skills_ba`, `skills_arquitecto`, `skills_plan
 
 - **Skills propias:** van en `.rune/skills/<nombre>/SKILL.md` y entran al catálogo junto con las del plugin, para las etapas y para las épicas. No pueden llamarse igual que una del plugin ni ser skills de flujo.
 - **Las decide el proyecto, no el modelo:** `rune validate` revisa que cada skill exista. Antes de delegar, el flujo ejecuta `rune skills <etapa>` y le pasa al subagente exactamente esas skills. El comando deja en el registro qué skills recibió cada etapa, y `rune report` y Studio lo muestran. Así se pueden comparar corridas.
-- **El autor de un cambio no elige a su revisor:** para el tech lead, el flujo usa `rune skills tech-lead -base main`, que lee `project.yaml`, las skills del proyecto y la épica desde la rama base. Además, `guard-edit` no deja que el desarrollador modifique `project.yaml` ni `.rune/skills/`.
+- **El autor de un cambio no elige a su revisor:** para el tech lead, el flujo usa `rune skills tech-lead -base main`, que lee `project.yaml`, las skills del proyecto y la épica desde la rama base. Además, `guard-edit` y `guard-bash` no dejan que el desarrollador modifique `project.yaml` ni `.rune/skills/`.
 - **Para personalizar la planeación**, crea `.rune/project.yaml` antes de `/rune:feature`, aunque solo tenga las claves `skills_*`. La planeación lo completa después con los comandos del proyecto.
 
 ![Skills por etapa en la planeación de Runeforge Studio](docs/studio-skills.png)

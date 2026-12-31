@@ -14,6 +14,13 @@ import (
 // y las escrituras a stories.json. Con noPush bloquea cualquier push: en los
 // workflows de GitHub lo hace un paso fijo, no el agente.
 func GuardBash(command string, protectedBranches []string, currentBranch string, noPush bool) Decision {
+	return GuardBashAs(command, protectedBranches, currentBranch, noPush, "")
+}
+
+// GuardBashAs es GuardBash sabiendo qué subagente corre el comando: al
+// desarrollador tampoco lo deja escribir project.yaml ni las skills del
+// proyecto, igual que guard-edit.
+func GuardBashAs(command string, protectedBranches []string, currentBranch string, noPush bool, agentType string) Decision {
 	for _, seg := range segments(command) {
 		args := strings.Fields(seg)
 		args = skipEnv(args)
@@ -61,6 +68,9 @@ func GuardBash(command string, protectedBranches []string, currentBranch string,
 		}
 		if writesProtected(seg, args, ".rune/runs/") {
 			return block("Bloqueado por Runeforge: el registro de .rune/runs/ lo escribe rune, no un agente.")
+		}
+		if isDeveloper(agentType) && (writesProtected(seg, args, ".rune/project.yaml") || writesProtected(seg, args, ".rune/skills/")) {
+			return block("Bloqueado por Runeforge: el desarrollador no modifica project.yaml ni las skills del proyecto; deciden cómo se prueba y se revisa su trabajo.")
 		}
 	}
 	return allow()

@@ -87,7 +87,9 @@ func OnStoryBranch(root string, git Git, id, msg string, apply func(workRoot str
 }
 
 // isProtected dice si branch es una rama protegida según .rune/project.yaml
-// (main y master si no lo declara).
+// (main y master si no lo declara). Solo decide un aviso, no una barrera:
+// si project.yaml no se puede leer o está incompleto, cae a main y master
+// sin error. Las barreras de verdad son guard-bash y la protección de ramas.
 func isProtected(root, branch string) bool {
 	if branch == "" {
 		return false

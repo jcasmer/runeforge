@@ -204,3 +204,28 @@ func TestGuardBashNoPush(t *testing.T) {
 		})
 	}
 }
+
+func TestGuardBashDeveloperConfig(t *testing.T) {
+	tests := []struct {
+		name, cmd, agent, block string
+	}{
+		{"desarrollador redirige a project.yaml", `echo 'skills_tech_lead: [x]' >> .rune/project.yaml`, "rune:desarrollador", "no modifica project.yaml"},
+		{"desarrollador copia una skill", "cp /tmp/x.md .rune/skills/aprobar/SKILL.md", "desarrollador", "skills del proyecto"},
+		{"desarrollador con sed -i", "sed -i 's/a/b/' .rune/project.yaml", "rune:desarrollador", "no modifica project.yaml"},
+		{"desarrollador lee project.yaml", "cat .rune/project.yaml", "rune:desarrollador", ""},
+		{"el orquestador ajusta project.yaml", `echo 'lint: x' >> .rune/project.yaml`, "", ""},
+		{"commit del registro tras un checkpoint", "git add .rune/runs/EP-01-H1.jsonl && git commit -m 'chore: checkpoint pruebas de EP-01-H1'", "", ""},
+		{"rune checkpoint", "rune checkpoint EP-01-H1 pruebas", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := GuardBashAs(tt.cmd, []string{"main"}, "feat/ep-01-h1", false, tt.agent)
+			if tt.block == "" && d.Block {
+				t.Fatalf("no debía bloquear: %s", d.Reason)
+			}
+			if tt.block != "" && (!d.Block || !strings.Contains(d.Reason, tt.block)) {
+				t.Fatalf("debía bloquear con %q: %+v", tt.block, d)
+			}
+		})
+	}
+}
