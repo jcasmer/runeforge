@@ -79,6 +79,17 @@ jobs:
             --max-turns 80
             --allowedTools "Read,Grep,Glob,Write,Agent,Task,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(rune review check:*)"
 
+      # Si no hay veredicto, la sesión del agente queda como artefacto por 7
+      # días para ver por qué paró (el log de la Action la oculta). Solo
+      # tiene el diff y la salida de comandos git: el agente no ve secretos.
+      - name: Guardar la sesión si no hubo veredicto
+        if: steps.cred.outputs.ok == 'true' && steps.claude.outputs.execution_file != '' && hashFiles('rune-review.md') == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: sesion-revision
+          path: ${{ steps.claude.outputs.execution_file }}
+          retention-days: 7
+
       - name: Publicar la revisión
         if: steps.cred.outputs.ok == 'true'
         env:
@@ -92,7 +103,7 @@ jobs:
               # un PR no puede cambiar ni apagar su propia revisión.
               msg="La revisión del tech lead no corrió: este PR modifica el workflow de revisión, y la Action solo corre con la versión de \`main\`. Revisa a mano los cambios en \`.github/workflows/\`; el nuevo workflow se prueba en el PR siguiente."
             else
-              msg="La revisión del tech lead no terminó: no produjo \`rune-review.md\`. Revisa el log del paso de la Action."
+              msg="La revisión del tech lead no terminó: no produjo \`rune-review.md\`. La sesión del agente quedó como artefacto \`sesion-revision\` de esta corrida (7 días)."
             fi
             gh pr comment "$PR" --body "$msg"
             exit 1
