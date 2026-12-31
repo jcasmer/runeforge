@@ -225,3 +225,56 @@ func TestStoryIDAndStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestDoctorCLI(t *testing.T) {
+	root := t.TempDir()
+	var out, errOut bytes.Buffer
+	if code := run([]string{"doctor", "-root", root}, strings.NewReader(""), &out, &errOut); code != 1 || !strings.Contains(out.String(), "FALTA") {
+		t.Fatalf("un proyecto vacío no está listo: código %d, salida %q", code, out.String())
+	}
+
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	project := "test: go test ./...\nherramientas: [go]\npruebas: [\"*_test.go\"]\nramas_protegidas: [main]\n"
+	if err := os.MkdirAll(filepath.Join(root, ".rune"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".rune", "project.yaml"), []byte(project), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := run([]string{"doctor", "-root", root}, strings.NewReader(""), &out, &errOut); code != 0 || !strings.Contains(out.String(), "está listo") {
+		t.Fatalf("con git, project.yaml y go, el proyecto está listo: código %d, salida %q", code, out.String())
+	}
+}
+
+func TestStoryLifecycleCLI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stories.json")
+	content := `{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	steps := []struct {
+		name     string
+		args     []string
+		wantCode int
+		want     string
+	}{
+		{"pendiente al inicio", []string{"story", "status", "EP-01-H1", "-file", path}, 1, "0 de 3"},
+		{"primer intento falla", []string{"story", "mark", "EP-01-H1", "-pasa=false", "-file", path}, 0, "intentos=1"},
+		{"segundo intento pasa", []string{"story", "mark", "EP-01-H1", "-pasa=true", "-file", path}, 0, "pasa=true intentos=2"},
+		{"ya pasó", []string{"story", "status", "EP-01-H1", "-file", path}, 0, "pasó en 2"},
+		{"no se vuelve a marcar", []string{"story", "mark", "EP-01-H1", "-pasa=true", "-file", path}, 1, "ya pasó"},
+		{"mark sin id", []string{"story", "mark"}, 2, "Uso"},
+		{"status sin id", []string{"story", "status"}, 2, "Uso"},
+		{"subcomando desconocido", []string{"story", "borrar"}, 2, "Uso"},
+	}
+	for _, s := range steps {
+		var out, errOut bytes.Buffer
+		code := run(s.args, strings.NewReader(""), &out, &errOut)
+		if code != s.wantCode || !strings.Contains(out.String()+errOut.String(), s.want) {
+			t.Fatalf("%s: código %d (se esperaba %d), salida %q", s.name, code, s.wantCode, out.String()+errOut.String())
+		}
+	}
+}

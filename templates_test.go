@@ -39,3 +39,14 @@ func TestGitHubTemplatesLeastPrivilege(t *testing.T) {
 		t.Fatal("falta la plantilla de issue")
 	}
 }
+
+func TestProjectTemplateIsACopy(t *testing.T) {
+	a := ProjectTemplate()
+	if len(a) == 0 {
+		t.Fatal("la plantilla de project.yaml está vacía")
+	}
+	a[0] = 'X'
+	if ProjectTemplate()[0] == 'X' {
+		t.Fatal("ProjectTemplate debe devolver una copia")
+	}
+}
