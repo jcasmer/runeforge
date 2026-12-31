@@ -73,7 +73,7 @@ jobs:
           plugins: "rune@runeforge"
           prompt: "/rune:revisar-pr ${{ github.event.pull_request.base.ref }} rune-review.md"
           claude_args: >-
-            --max-turns 80
+            --max-turns 40
             --allowedTools "Read,Grep,Glob,Write,Agent,Task,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(rune review check:*)"
 
       - name: Publicar la revisión
@@ -81,10 +81,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ ! -f rune-review.md ]; then
-            gh pr comment ${{ github.event.pull_request.number }} --body "La revisión del tech lead no terminó: no produjo \`rune-review.md\`. Revisa el log del job \"Revisión del tech lead\"."
-            exit 1
-          fi
+          test -f rune-review.md || { echo "La revisión no produjo rune-review.md"; exit 1; }
           # Un solo comentario por PR: cada push lo actualiza.
           gh pr comment ${{ github.event.pull_request.number }} --edit-last --create-if-none --body-file rune-review.md
 
