@@ -36,6 +36,14 @@ func GuardBash(command string, protectedBranches []string, currentBranch string,
 			if len(args) > 1 && args[1] == "log" {
 				return block("Bloqueado por Runeforge: rune log lo usan los workflows para registrar la corrida, no un agente.")
 			}
+			// Aprobar y decidir son de una persona: un agente no se aprueba
+			// a sí mismo ni se da más intentos.
+			if len(args) > 1 && args[1] == "approve" {
+				return block("Bloqueado por Runeforge: aprobar es de una persona. Pídele que corra `rune approve` en su terminal o que apruebe en Runeforge Studio.")
+			}
+			if len(args) > 2 && args[1] == "story" && args[2] == "decide" {
+				return block("Bloqueado por Runeforge: decidir sobre una historia es de una persona. Explica la situación y espera su decisión.")
+			}
 		case "gh":
 			if len(args) >= 3 && args[1] == "pr" && args[2] == "merge" {
 				return block("Bloqueado por Runeforge: ningún agente hace merge. El merge lo hace una persona después de revisar el PR.")
@@ -44,6 +52,9 @@ func GuardBash(command string, protectedBranches []string, currentBranch string,
 
 		if writesProtected(seg, args, "stories.json") {
 			return block("Bloqueado por Runeforge: stories.json solo cambia con `rune story mark <id> -pasa=true|false`.")
+		}
+		if writesProtected(seg, args, "approvals.json") {
+			return block("Bloqueado por Runeforge: approvals.json solo cambia con `rune approve`, que corre una persona.")
 		}
 		if writesProtected(seg, args, ".rune/runs/") {
 			return block("Bloqueado por Runeforge: el registro de .rune/runs/ lo escribe rune, no un agente.")
@@ -189,6 +200,9 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 	norm := slash(file)
 	if strings.HasSuffix(strings.ToLower(norm), "/.rune/stories.json") {
 		return block("Bloqueado por Runeforge: stories.json solo cambia con `rune story mark <id> -pasa=true|false`.")
+	}
+	if strings.HasSuffix(strings.ToLower(norm), "/.rune/approvals.json") {
+		return block("Bloqueado por Runeforge: approvals.json solo cambia con `rune approve`, que corre una persona.")
 	}
 	if runlog.IsLogPath(norm) {
 		return block("Bloqueado por Runeforge: el registro de .rune/runs/ lo escribe rune, no un agente.")

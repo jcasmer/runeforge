@@ -1,15 +1,24 @@
 package studio
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/jcasmer/runeforge/internal/human"
+	"github.com/jcasmer/runeforge/internal/spec"
 )
 
 //go:embed web
@@ -29,6 +38,23 @@ type Server struct {
 	Build    func() (State, error)
 	Interval time.Duration // cada cuánto revisa cambios para /api/events
 	Files    fs.FS
+
+	// Acciones de una persona. Sin Token, el panel solo lee.
+	RuneDir string
+	Token   string        // secreto de la sesión: lo exige cada acción
+	Who     func() string // quién aprueba o decide
+	// Decide aplica una decisión sobre una historia. Sin él, se escribe en
+	// RuneDir. rune ui usa DecideOnStoryBranch.
+	Decide func(id, decision, motivo, por string) (string, error)
+}
+
+// NewToken genera el secreto de una sesión del panel.
+func NewToken() (string, error) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 // Handler devuelve el http.Handler del panel.
@@ -36,6 +62,9 @@ func (s Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/state", s.state)
 	mux.HandleFunc("/api/events", s.events)
+	mux.HandleFunc("/api/doc", s.doc)
+	mux.HandleFunc("/api/approve", s.approve)
+	mux.HandleFunc("/api/decide", s.decide)
 	mux.Handle("/", http.FileServer(http.FS(s.Files)))
 	return localOnly(mux)
 }
@@ -83,7 +112,134 @@ func (s Server) stateJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	st.Token = s.Token
 	return json.Marshal(st)
+}
+
+// doc devuelve el texto de un documento que se aprueba, para leerlo antes
+// de aprobarlo. Solo los de spec.Stages: nada de rutas arbitrarias.
+func (s Server) doc(w http.ResponseWriter, r *http.Request) {
+	file, ok := spec.Stages[r.URL.Query().Get("etapa")]
+	if r.Method != http.MethodGet || !ok || s.RuneDir == "" {
+		http.Error(w, "documento desconocido", http.StatusNotFound)
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(s.RuneDir, file))
+	if err != nil {
+		http.Error(w, "todavía no existe .rune/"+file, http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+}
+
+// allowWrite revisa que una acción venga del propio panel: POST con JSON,
+// Origin local igual al Host y el token de la sesión. Una página de otro
+// sitio no puede leer el token ni mandar JSON sin un preflight que el panel
+// no autoriza.
+func (s Server) allowWrite(w http.ResponseWriter, r *http.Request) bool {
+	fail := func(code int, msg string) bool {
+		writeJSON(w, code, map[string]string{"error": msg})
+		return false
+	}
+	if s.Token == "" || s.RuneDir == "" {
+		return fail(http.StatusForbidden, "este panel es de solo lectura")
+	}
+	if r.Method != http.MethodPost {
+		return fail(http.StatusMethodNotAllowed, "solo POST")
+	}
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		return fail(http.StatusUnsupportedMediaType, "el cuerpo debe ser JSON")
+	}
+	origin, err := url.Parse(r.Header.Get("Origin"))
+	if err != nil || origin.Host == "" || origin.Host != r.Host {
+		return fail(http.StatusForbidden, "la acción debe venir del propio panel")
+	}
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Rune-Token")), []byte(s.Token)) != 1 {
+		return fail(http.StatusForbidden, "token de sesión inválido: recarga el panel")
+	}
+	return true
+}
+
+func (s Server) who() string {
+	if s.Who != nil {
+		return s.Who()
+	}
+	return "desconocido"
+}
+
+func (s Server) approve(w http.ResponseWriter, r *http.Request) {
+	if !s.allowWrite(w, r) {
+		return
+	}
+	var req struct {
+		Etapa string `json:"etapa"`
+		Nota  string `json:"nota"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	a, err := human.Approve(s.RuneDir, req.Etapa, s.who(), req.Nota)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"mensaje": fmt.Sprintf("%s aprobado por %s", stageTitle(req.Etapa), a.Por)})
+}
+
+func (s Server) decide(w http.ResponseWriter, r *http.Request) {
+	if !s.allowWrite(w, r) {
+		return
+	}
+	var req struct {
+		ID       string `json:"id"`
+		Decision string `json:"decision"`
+		Motivo   string `json:"motivo"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	decide := s.Decide
+	if decide == nil {
+		decide = func(id, decision, motivo, por string) (string, error) {
+			if _, err := human.Decide(s.RuneDir, id, decision, motivo, por); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("%s: decisión guardada. Haz commit y push para que GitHub la vea.", id), nil
+		}
+	}
+	msg, err := decide(req.ID, req.Decision, req.Motivo, s.who())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"mensaje": msg})
+}
+
+func stageTitle(etapa string) string {
+	if etapa == "prd" {
+		return "PRD"
+	}
+	return "Arquitectura"
+}
+
+func decodeJSON(r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("cuerpo inválido: %w", err)
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 // events manda un evento "estado" cada vez que el estado cambia (sin contar
@@ -111,6 +267,7 @@ func (s Server) events(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 			return
 		}
+		st.Token = s.Token
 		stamp := st.Actualizado
 		st.Actualizado = time.Time{}
 		stable, _ := json.Marshal(st)

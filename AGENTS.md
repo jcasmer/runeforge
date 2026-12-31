@@ -16,8 +16,9 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 | `hooks/` | `hooks.json`: conecta los eventos de Claude Code con `rune hook` |
 | `internal/hook/` | Los hooks `guard-bash`, `guard-edit`, `format` y `gate` |
 | `templates/` | Plantillas de contexto, PRD, arquitectura, épica, revisión, historias, `project.yaml` y `github/` (workflows y plantilla de issue que copia `rune init -github`) |
-| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`/`status`/`id`, `cover`, `review check`, `report`, `log corrida`, `ui` y `hook` |
+| `cmd/rune/` | CLI: `version`, `init`, `doctor`, `validate`, `story mark`/`status`/`id`, `cover`, `review check`, `report`, `log corrida`, `approve`, `approval status`, `story decide`, `ui` y `hook` |
 | `internal/spec/` | Lectura y validación de épicas, historias y `project.yaml`; `doctor` y `story mark` |
+| `internal/human/` | Acciones de una persona: aprobar una etapa y decidir sobre una historia (las usan la CLI y Studio) |
 | `internal/runlog/` | Registro de cada corrida (`.rune/runs/<historia>.jsonl`) y `rune report` |
 | `internal/studio/` | Runeforge Studio (`rune ui`): estado del tablero, API local y el panel en `web/` (Vue y Quasar embebidos, sin compilación) |
 | `docs/` | Capturas del panel para el README |
@@ -54,7 +55,8 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - La revisión de un PR la hace el tech lead con el plugin instalado desde `main`; su veredicto lo lee `rune review check`, no un modelo.
 - En los workflows de `templates/github/`, el agente no hace push: con `RUNE_NO_PUSH=1`, `guard-bash` bloquea cualquier `git push`, y el checkout no guarda credenciales. Un paso fijo sube la rama y abre el PR. Los permisos por defecto son `contents: read` y ningún token ni secreto va en un `env` compartido; una prueba lo revisa.
 - Un PR que cambia `revision.yml` no recibe revisión automática: la Action solo corre con el workflow de `main`. Esos cambios se revisan a mano.
-- `rune ui` solo escucha en la máquina local y rechaza peticiones con otro `Host`. Solo lee: no cambia archivos ni ramas.
+- Aprobar (`rune approve`) y decidir sobre una historia (`rune story decide`) son acciones de una persona: `guard-bash` las bloquea dentro de Claude Code y `approvals.json` está protegido. Una aprobación guarda el hash del documento y vence si el documento cambia. `/rune:feature` solo sigue con `rune approval status` en 0.
+- `rune ui` solo escucha en la máquina local y rechaza peticiones con otro `Host`. Sus únicas escrituras son las acciones de una persona (aprobar y decidir), con token de sesión, `Origin` local y JSON; una decisión sobre una historia queda como commit en la rama de la historia. Con `-fetch` actualiza las ramas de `origin`. Nunca hace push ni merge.
 - La versión vive solo en `.claude-plugin/plugin.json`. El código Go y la skill `status` la leen de ahí; una prueba falla si aparece escrita en otro archivo.
 
 ## Reglas que no se rompen

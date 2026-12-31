@@ -178,3 +178,21 @@ func TestDefaultEnvCurrentBranch(t *testing.T) {
 		t.Fatalf("rama = %q, se esperaba feat/ep-03-h2", got)
 	}
 }
+
+func TestDefaultEnvRunners(t *testing.T) {
+	env := DefaultEnv()
+	if out, err := env.Shell(t.TempDir(), "echo hola && exit 0"); err != nil || !strings.Contains(out, "hola") {
+		t.Fatalf("Shell: %q %v", out, err)
+	}
+	if _, err := env.Shell(t.TempDir(), "exit 3"); err == nil {
+		t.Fatal("Shell debe devolver el error de un comando que falla")
+	}
+	if _, err := exec.LookPath("git"); err == nil {
+		if err := env.Run(t.TempDir(), []string{"git", "--version"}); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if err := env.Run(t.TempDir(), []string{"git", "no-existe"}); err == nil {
+			t.Fatal("Run debe devolver el error")
+		}
+	}
+}

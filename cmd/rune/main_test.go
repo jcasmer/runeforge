@@ -362,3 +362,57 @@ func TestRunCmd(t *testing.T) {
 		t.Fatal("un comando que falla devuelve error")
 	}
 }
+
+func TestApproveAndDecideCLI(t *testing.T) {
+	dir := t.TempDir()
+	runeDir := filepath.Join(dir, ".rune")
+	if err := os.MkdirAll(runeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stories := filepath.Join(runeDir, "stories.json")
+	if err := os.WriteFile(stories, []byte(`{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":3},{"id":"EP-01-H2","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":1}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prd := filepath.Join(runeDir, "prd.md")
+	if err := os.WriteFile(prd, []byte("# PRD v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	steps := []struct {
+		name     string
+		args     []string
+		wantCode int
+		want     string
+	}{
+		{"falta la aprobación", []string{"approval", "status", "prd", "-dir", runeDir}, 1, "falta"},
+		{"aprobar", []string{"approve", "prd", "-dir", runeDir, "-por", "Juan", "-nota", "fase 1"}, 0, "prd aprobado por Juan"},
+		{"aprobada", []string{"approval", "status", "prd", "-dir", runeDir}, 0, "aprobado por Juan"},
+		{"arquitectura sin documento", []string{"approve", "arquitectura", "-dir", runeDir, "-por", "Juan"}, 1, "no hay nada que aprobar"},
+		{"etapa desconocida", []string{"approval", "status", "deploy", "-dir", runeDir}, 2, "etapa desconocida"},
+		{"approve sin etapa", []string{"approve"}, 2, "Uso"},
+		{"approval sin status", []string{"approval", "prd"}, 2, "Uso"},
+		{"otro intento", []string{"story", "decide", "EP-01-H1", "otro-intento", "-motivo", "mock nuevo", "-por", "Juan", "-file", stories}, 0, "intentos 3 de 4"},
+		{"status con tope ampliado", []string{"story", "status", "EP-01-H1", "-file", stories}, 1, "3 de 4"},
+		{"replanear", []string{"story", "decide", "EP-01-H2", "replanear", "-motivo", "criterios ambiguos", "-por", "Juan", "-file", stories}, 0, "replanear"},
+		{"status replanear", []string{"story", "status", "EP-01-H2", "-file", stories}, 4, "planificador"},
+		{"descartar", []string{"story", "decide", "EP-01-H2", "descartar", "-motivo", "ya no aplica", "-por", "Juan", "-file", stories}, 0, "descartada"},
+		{"status descartada", []string{"story", "status", "EP-01-H2", "-file", stories}, 5, "descartada"},
+		{"decidir sin motivo", []string{"story", "decide", "EP-01-H1", "replanear", "-file", stories}, 1, "motivo"},
+		{"decide sin decisión", []string{"story", "decide", "EP-01-H1"}, 2, "Uso"},
+	}
+	for _, s := range steps {
+		var out, errOut bytes.Buffer
+		code := run(s.args, strings.NewReader(""), &out, &errOut)
+		if code != s.wantCode || !strings.Contains(out.String()+errOut.String(), s.want) {
+			t.Fatalf("%s: código %d (se esperaba %d), salida %q", s.name, code, s.wantCode, out.String()+errOut.String())
+		}
+	}
+
+	if err := os.WriteFile(prd, []byte("# PRD v2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"approval", "status", "prd", "-dir", runeDir}, strings.NewReader(""), &out, &errOut); code != 3 || !strings.Contains(out.String(), "venció") {
+		t.Fatalf("si el PRD cambia, la aprobación vence (3): %d %q", code, out.String())
+	}
+}

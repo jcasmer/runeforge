@@ -17,7 +17,7 @@ La base del plugin y su CI están listas. Cada etapa entra como un issue y un PR
 | 2.5 Flujo automático en GitHub | Issue → PR → revisión → corrección | Hecho |
 | 2.6 Registro y métricas | Reporte de cada corrida | Hecho |
 | 2.7 Corrida real | Un requerimiento de punta a punta | Pendiente |
-| 2.8 Runeforge Studio | Panel local para ver y aprobar el flujo | En curso: el panel para ver está hecho |
+| 2.8 Runeforge Studio | Panel local para ver y aprobar el flujo | En curso: ver, aprobar y decidir hechos |
 
 ## Instalación
 
@@ -103,12 +103,15 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune doctor` | Comprueba que el proyecto sea un repo git, que `project.yaml` sea válido y que las herramientas estén instaladas |
 | `rune validate` | Valida épicas, historias y `project.yaml` |
 | `rune story mark <id> -pasa=true` | Registra el resultado de un intento; la única forma de cambiar `pasa` e `intentos` |
-| `rune story status <id>` | 0 si pasó, 1 si está pendiente, 3 si llegó al tope |
+| `rune story status <id>` | 0 pasó, 1 pendiente, 3 tope, 4 devuelta al planificador, 5 descartada |
 | `rune story id -issue <archivo>` | Saca el id de la historia de un issue (o de una rama con `-branch`) |
 | `rune cover -min 80 cover.out` | Falla si la cobertura de un perfil de Go queda bajo el mínimo; con `-base base.out`, si baja respecto a la base |
 | `rune review check rune-review.md` | Lee el veredicto de una revisión: 0 aprobada, 1 con hallazgos, 2 si no hay veredicto válido |
 | `rune report [-json]` | Resume el registro: por historia, si pasó, intentos, bloqueos por hook, costo, duración y turnos |
 | `rune log corrida -historia <id> -execution <archivo>` | Registra el costo, la duración y los turnos de una corrida (lo usan los workflows) |
+| `rune approve <prd\|arquitectura>` | Aprueba la versión actual del documento (solo una persona; dentro de Claude Code está bloqueado) |
+| `rune approval status <etapa>` | 0 aprobada, 1 falta, 3 venció porque el documento cambió |
+| `rune story decide <id> <decisión> -motivo "…"` | `otro-intento`, `replanear`, `descartar` o `reactivar` (solo una persona) |
 | `rune ui [-addr] [-fetch 60s]` | Abre Runeforge Studio, el panel local del flujo |
 | `rune hook <nombre>` | Lo llama Claude Code; no se usa a mano |
 
@@ -127,7 +130,14 @@ Un panel local para ver el flujo: cada historia en su etapa (*pendiente*, *en cu
 
 ![Detalle de una historia](docs/studio-historia.png)
 
-Vue y Quasar van embebidos en el binario: funciona sin internet y sin compilar nada. Solo escucha en tu máquina y solo lee.
+Desde el panel también tomas las decisiones que son tuyas:
+
+- **Aprobar el PRD y la arquitectura**, después de leerlos ahí mismo. La aprobación guarda la huella del documento: si cambia, vence y hay que aprobar de nuevo.
+- **Decidir sobre una historia** que llegó al tope o que quieres sacar del flujo: *dar un intento más*, *devolver al planificador*, *descartar* o *reactivar*, siempre con un motivo que queda en el registro. La decisión se guarda como un commit tuyo en la rama de la historia; el push lo haces tú.
+
+![Aprobar la arquitectura desde el panel](docs/studio-aprobar.png)
+
+Vue y Quasar van embebidos en el binario: funciona sin internet y sin compilar nada. Solo escucha en tu máquina, cada acción lleva un token de sesión, y nunca hace push ni merge.
 
 ## Registro y métricas
 

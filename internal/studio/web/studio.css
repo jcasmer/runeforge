@@ -342,6 +342,63 @@ table.data tfoot td { font-weight: 600; background: var(--surface-2); border-top
 .bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; min-width: 80px; }
 .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 
+/* Planeación ----------------------------------------------------------- */
+
+.plan { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-m); box-shadow: var(--shadow); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.plan-title { font-weight: 600; font-size: 14px; }
+.plan-sub { color: var(--muted); font-size: 12.5px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.step { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.step .btn { align-self: flex-start; height: 30px; font-size: 13px; }
+.step-n {
+  width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 600; color: var(--muted); background: var(--surface); border: 1px solid var(--border);
+}
+.step-text { min-width: 0; }
+.step-title { font-weight: 600; font-size: 13.5px; }
+.step-meta { color: var(--muted); font-size: 12px; }
+.step.done .step-n { background: var(--ok); border-color: var(--ok); color: #fff; }
+.step.wait { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft); }
+.step.wait .step-n { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* Decisiones ----------------------------------------------------------- */
+
+.decision-box { border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border)); background: var(--warn-soft); border-radius: var(--radius-m); padding: 14px; }
+.decision-box h3 { color: var(--text); }
+.decision-why { margin: 0 0 10px; color: var(--text); font-size: 13px; }
+.decision-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.decision-form { display: flex; flex-direction: column; gap: 8px; }
+.decision-name { font-weight: 600; }
+.decision-help { margin: 0; color: var(--muted); font-size: 12.5px; }
+.field-label { font-size: 12.5px; font-weight: 550; color: var(--muted); }
+.field {
+  font: inherit; font-size: 13.5px; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-s); padding: 8px 10px; resize: vertical;
+}
+.field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.field-error { color: var(--bad); font-size: 12.5px; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+
+/* Diálogo de revisión y avisos ----------------------------------------- */
+
+.top-scrim { z-index: 50; }
+.dialog {
+  position: fixed; z-index: 51; top: 6vh; left: 50%; transform: translateX(-50%);
+  width: min(760px, 94vw); max-height: 88vh; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-pop);
+}
+.dialog-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.dialog-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.dialog-body { overflow: auto; padding: 16px 20px; }
+.doc { margin: 0; white-space: pre-wrap; font-family: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, monospace; font-size: 12.5px; line-height: 1.6; color: var(--text); }
+.dialog-foot { display: flex; flex-direction: column; gap: 8px; padding: 14px 20px 18px; border-top: 1px solid var(--border); background: var(--surface-2); border-radius: 0 0 12px 12px; }
+
+.toast {
+  position: fixed; z-index: 60; bottom: 20px; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 8px; align-items: center; max-width: min(640px, 92vw);
+  background: var(--text); color: var(--surface); padding: 10px 14px; border-radius: 8px; box-shadow: var(--shadow-pop); font-size: 13.5px;
+}
+
 /* Responsivo ------------------------------------------------------------ */
 
 @media (max-width: 980px) {
@@ -355,4 +412,5 @@ table.data tfoot td { font-weight: 600; background: var(--surface-2); border-top
   .stat:nth-child(-n+2) { border-top: 0; }
   .top, .content { padding-left: 16px; padding-right: 16px; }
   .facts { grid-template-columns: repeat(2, 1fr); }
+  .steps { grid-template-columns: 1fr; }
 }

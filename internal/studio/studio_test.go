@@ -5,41 +5,72 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jcasmer/runeforge/internal/spec"
 )
 
 func TestStageOf(t *testing.T) {
 	open := &PR{State: "OPEN"}
 	merged := &PR{State: "MERGED"}
 	decision := &PR{State: "OPEN", Decision: true}
+	st := func(pasa bool, intentos, extra int, estado string) spec.Story {
+		return spec.Story{Pasa: pasa, Intentos: intentos, Extra: extra, Estado: estado}
+	}
 	tests := []struct {
 		name      string
-		pasa      bool
-		intentos  int
+		story     spec.Story
 		hasBranch bool
 		pr        *PR
 		want      Stage
 	}{
-		{"sin nada", false, 0, false, nil, StagePending},
-		{"con rama", false, 0, true, nil, StageWorking},
-		{"con un intento", false, 1, true, nil, StageWorking},
-		{"PR abierto", false, 1, true, open, StageReview},
-		{"tope de intentos", false, 3, true, open, StageDecision},
-		{"etiqueta needs-decision", false, 2, true, decision, StageDecision},
-		{"pasó aunque el PR siga abierto", true, 2, true, open, StageDone},
-		{"PR mergeado", false, 1, true, merged, StageDone},
+		{"sin nada", st(false, 0, 0, ""), false, nil, StagePending},
+		{"con rama", st(false, 0, 0, ""), true, nil, StageWorking},
+		{"con un intento", st(false, 1, 0, ""), true, nil, StageWorking},
+		{"PR abierto", st(false, 1, 0, ""), true, open, StageReview},
+		{"tope de intentos", st(false, 3, 0, ""), true, open, StageDecision},
+		{"tope ampliado con intento libre", st(false, 3, 1, ""), true, open, StageReview},
+		{"etiqueta needs-decision", st(false, 2, 0, ""), true, decision, StageDecision},
+		{"para replanear", st(false, 1, 0, "replanear"), true, nil, StageDecision},
+		{"descartada", st(false, 1, 0, "descartada"), true, open, StageDone},
+		{"pasó aunque el PR siga abierto", st(true, 2, 0, ""), true, open, StageDone},
+		{"PR mergeado", st(false, 1, 0, ""), true, merged, StageDone},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := stageOf(tt.pasa, tt.intentos, tt.hasBranch, tt.pr); got != tt.want {
+			if got := stageOf(tt.story, tt.hasBranch, tt.pr); got != tt.want {
 				t.Fatalf("etapa %q, se esperaba %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDecisionsFor(t *testing.T) {
+	tests := []struct {
+		name  string
+		story spec.Story
+		want  string
+	}{
+		{"pasó", spec.Story{Pasa: true, Intentos: 1}, ""},
+		{"en curso", spec.Story{Intentos: 1}, "replanear,descartar"},
+		{"en el tope", spec.Story{Intentos: 3}, "otro-intento,replanear,descartar"},
+		{"sin extra disponible", spec.Story{Intentos: 6, Extra: 3}, "replanear,descartar"},
+		{"para replanear", spec.Story{Intentos: 2, Estado: "replanear"}, "reactivar,descartar"},
+		{"descartada", spec.Story{Intentos: 2, Estado: "descartada"}, "reactivar"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := strings.Join(decisionsFor(tt.story), ","); got != tt.want {
+				t.Fatalf("decisiones %q, se esperaban %q", got, tt.want)
 			}
 		})
 	}
@@ -352,4 +383,323 @@ func TestServerBuildError(t *testing.T) {
 		}
 	}
 	t.Fatal("el stream debe avisar el error con event: error")
+}
+
+func writeServer(t *testing.T) (http.Handler, string) {
+	t.Helper()
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, ".rune", "stories.json"), storiesMain)
+	mustWrite(t, filepath.Join(root, ".rune", "prd.md"), "# PRD\nConciliar pagos.\n")
+	runeDir := filepath.Join(root, ".rune")
+	h := Server{
+		Build:   func() (State, error) { return Build(Options{Root: root, Git: fakeGit("main", nil, nil)}) },
+		Files:   Web(),
+		RuneDir: runeDir,
+		Token:   "secreto",
+		Who:     func() string { return "Juan" },
+	}.Handler()
+	return h, runeDir
+}
+
+func TestServerWriteGuards(t *testing.T) {
+	h, _ := writeServer(t)
+	body := `{"etapa":"prd","nota":"ok"}`
+	tests := []struct {
+		name    string
+		method  string
+		ctype   string
+		origin  string
+		token   string
+		body    string
+		code    int
+		wantErr string
+	}{
+		{"aprueba", "POST", "application/json", "http://127.0.0.1:7777", "secreto", body, 200, ""},
+		{"sin token", "POST", "application/json", "http://127.0.0.1:7777", "", body, 403, "token"},
+		{"token equivocado", "POST", "application/json", "http://127.0.0.1:7777", "otro", body, 403, "token"},
+		{"origen de otro sitio", "POST", "application/json", "http://evil.example", "secreto", body, 403, "propio panel"},
+		{"sin origen", "POST", "application/json", "", "secreto", body, 403, "propio panel"},
+		{"formulario en vez de JSON", "POST", "application/x-www-form-urlencoded", "http://127.0.0.1:7777", "secreto", body, 415, "JSON"},
+		{"GET", "GET", "application/json", "http://127.0.0.1:7777", "secreto", "", 405, "solo POST"},
+		{"campo desconocido", "POST", "application/json", "http://127.0.0.1:7777", "secreto", `{"etapa":"prd","x":1}`, 400, "cuerpo inválido"},
+		{"etapa desconocida", "POST", "application/json", "http://127.0.0.1:7777", "secreto", `{"etapa":"deploy"}`, 400, "etapa desconocida"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, "/api/approve", strings.NewReader(tt.body))
+			req.Host = "127.0.0.1:7777"
+			req.Header.Set("Content-Type", tt.ctype)
+			if tt.origin != "" {
+				req.Header.Set("Origin", tt.origin)
+			}
+			if tt.token != "" {
+				req.Header.Set("X-Rune-Token", tt.token)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tt.code || !strings.Contains(rec.Body.String(), tt.wantErr) {
+				t.Fatalf("código %d (se esperaba %d): %s", rec.Code, tt.code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func post(h http.Handler, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", path, strings.NewReader(body))
+	req.Host = "127.0.0.1:7777"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://127.0.0.1:7777")
+	req.Header.Set("X-Rune-Token", "secreto")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestServerApproveAndDecide(t *testing.T) {
+	h, runeDir := writeServer(t)
+
+	rec := post(h, "/api/approve", `{"etapa":"prd","nota":"fase 1"}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "PRD aprobado por Juan") {
+		t.Fatalf("aprobar: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, st, _ := spec.ApprovalStatus(runeDir, "prd"); st != spec.ApprovalApproved {
+		t.Fatal("la aprobación debe quedar en approvals.json")
+	}
+
+	rec = post(h, "/api/decide", `{"id":"EP-01-H1","decision":"replanear","motivo":""}`)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "motivo") {
+		t.Fatalf("una decisión sin motivo se rechaza: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = post(h, "/api/decide", `{"id":"EP-01-H1","decision":"replanear","motivo":"criterios ambiguos"}`)
+	if rec.Code != 200 {
+		t.Fatalf("decidir: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, st, _ := spec.StoryStatus(filepath.Join(runeDir, "stories.json"), "EP-01-H1"); st != spec.StoryReplan {
+		t.Fatal("la decisión debe quedar en stories.json")
+	}
+	log, err := os.ReadFile(filepath.Join(runeDir, "runs", "EP-01-H1.jsonl"))
+	if err != nil || !strings.Contains(string(log), `"decision":"replanear"`) || !strings.Contains(string(log), `"por":"Juan"`) {
+		t.Fatalf("la decisión debe quedar en el registro con quién la tomó: %s %v", log, err)
+	}
+
+	// El estado lleva el token para que el panel pueda actuar.
+	req := httptest.NewRequest("GET", "/api/state", nil)
+	req.Host = "127.0.0.1:7777"
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), `"token":"secreto"`) {
+		t.Fatal("el estado debe llevar el token de la sesión")
+	}
+}
+
+func TestServerReadOnlyWithoutToken(t *testing.T) {
+	h := testServer(t)
+	rec := post(h, "/api/approve", `{"etapa":"prd"}`)
+	if rec.Code != 403 || !strings.Contains(rec.Body.String(), "solo lectura") {
+		t.Fatalf("sin token el panel es de solo lectura: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestServerDoc(t *testing.T) {
+	h, _ := writeServer(t)
+	tests := []struct {
+		query string
+		code  int
+		want  string
+	}{
+		{"etapa=prd", 200, "Conciliar pagos"},
+		{"etapa=arquitectura", 404, "todavía no existe"},
+		{"etapa=../../etc/passwd", 404, "documento desconocido"},
+		{"", 404, "documento desconocido"},
+	}
+	for _, tt := range tests {
+		req := httptest.NewRequest("GET", "/api/doc?"+tt.query, nil)
+		req.Host = "127.0.0.1"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tt.code || !strings.Contains(rec.Body.String(), tt.want) {
+			t.Errorf("%q: código %d, cuerpo %q", tt.query, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestPlanningInState(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, ".rune", "stories.json"), storiesMain)
+	mustWrite(t, filepath.Join(root, ".rune", "context.md"), "x")
+	mustWrite(t, filepath.Join(root, ".rune", "prd.md"), "# PRD")
+	mustWrite(t, filepath.Join(root, ".rune", "architecture.md"), "# Arq")
+	if _, err := spec.Approve(filepath.Join(root, ".rune"), "prd", "Juan", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := spec.Approve(filepath.Join(root, ".rune"), "arquitectura", "Juan", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(root, ".rune", "architecture.md"), "# Arq cambiada")
+
+	st, err := Build(Options{Root: root, Git: fakeGit("main", nil, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range st.Planeacion {
+		v := "listo"
+		if !p.Listo {
+			v = "pendiente"
+		}
+		if p.Aprobacion != nil {
+			v += "/" + p.Aprobacion.Estado
+		}
+		got[p.ID] = v
+	}
+	want := map[string]string{"contexto": "listo", "prd": "listo/aprobada", "arquitectura": "listo/vencida", "epicas": "pendiente", "historias": "listo"}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: %q, se esperaba %q", k, got[k], v)
+		}
+	}
+}
+
+// gitRepo crea un repo real con una rama de historia.
+func gitRepo(t *testing.T) (string, Runner) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git no está instalado")
+	}
+	root := t.TempDir()
+	git := func(dir string, args ...string) (string, error) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return string(out), fmt.Errorf("git %v: %v: %s", args, err, out)
+		}
+		return string(out), nil
+	}
+	run := func(args ...string) {
+		if out, err := git(root, args...); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	run("config", "user.name", "Juan")
+	run("config", "user.email", "juan@example.com")
+	mustWrite(t, filepath.Join(root, ".rune", "stories.json"), storiesMain)
+	run("add", "-A")
+	run("commit", "-qm", "base")
+	run("checkout", "-q", "-b", "feat/ep-01-h1")
+	mustWrite(t, filepath.Join(root, ".rune", "stories.json"), strings.Replace(storiesMain, `"titulo":"Uno","criterios":["c"],"pasa":false,"intentos":0`, `"titulo":"Uno","criterios":["c"],"pasa":false,"intentos":3`, 1))
+	run("commit", "-qam", "tres intentos")
+	run("checkout", "-q", "main")
+	return root, git
+}
+
+func TestDecideOnStoryBranch(t *testing.T) {
+	root, git := gitRepo(t)
+	o := Options{Root: root, Git: git}
+
+	msg, err := DecideOnStoryBranch(o, "EP-01-H1", spec.DecisionOtroIntento, "faltaba un mock", "Juan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(msg, "commit en feat/ep-01-h1") {
+		t.Fatalf("mensaje %q", msg)
+	}
+	out, _ := git(root, "show", "feat/ep-01-h1:.rune/stories.json")
+	if !strings.Contains(out, `"extra": 1`) {
+		t.Fatalf("la decisión debe quedar en la rama de la historia:\n%s", out)
+	}
+	logOut, _ := git(root, "log", "-1", "--format=%an %s", "feat/ep-01-h1")
+	if !strings.Contains(logOut, "Juan chore: decisión sobre EP-01-H1 (otro-intento)") {
+		t.Fatalf("commit de la persona: %q", logOut)
+	}
+	mainStories, _ := os.ReadFile(filepath.Join(root, ".rune", "stories.json"))
+	if strings.Contains(string(mainStories), "extra") {
+		t.Fatal("la copia de trabajo de main no cambia")
+	}
+	if wt, _ := git(root, "worktree", "list"); strings.Count(wt, "\n") != 1 {
+		t.Fatalf("el worktree temporal debe borrarse:\n%s", wt)
+	}
+
+	// Sin rama, la decisión va a la copia de trabajo.
+	msg, err = DecideOnStoryBranch(o, "EP-01-H2", spec.DecisionReplanear, "criterios ambiguos", "Juan")
+	if err != nil || !strings.Contains(msg, "en tu copia") {
+		t.Fatalf("sin rama: %q %v", msg, err)
+	}
+	if _, st, _ := spec.StoryStatus(filepath.Join(root, ".rune", "stories.json"), "EP-01-H2"); st != spec.StoryReplan {
+		t.Fatal("la decisión sin rama queda en la copia de trabajo")
+	}
+
+	// Una decisión inválida no deja commit.
+	before, _ := git(root, "rev-parse", "feat/ep-01-h1")
+	if _, err := DecideOnStoryBranch(o, "EP-01-H1", spec.DecisionReactivar, "m", "Juan"); err == nil {
+		t.Fatal("reactivar una historia en el flujo es un error")
+	}
+	after, _ := git(root, "rev-parse", "feat/ep-01-h1")
+	if before != after {
+		t.Fatal("una decisión rechazada no deja commit")
+	}
+	if _, err := DecideOnStoryBranch(o, "EP-09-H1", spec.DecisionReplanear, "m", "Juan"); err == nil {
+		t.Fatal("historia inexistente")
+	}
+}
+
+func TestNewToken(t *testing.T) {
+	a, err := NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := NewToken()
+	if len(a) != 48 || a == b {
+		t.Fatalf("token de 24 bytes en hex, distinto en cada sesión: %q %q", a, b)
+	}
+}
+
+func TestServerApproveArchitectureWithoutWho(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, ".rune", "stories.json"), storiesMain)
+	mustWrite(t, filepath.Join(root, ".rune", "architecture.md"), "# Arq")
+	h := Server{
+		Build:   func() (State, error) { return Build(Options{Root: root, Git: fakeGit("main", nil, nil)}) },
+		Files:   Web(),
+		RuneDir: filepath.Join(root, ".rune"),
+		Token:   "secreto",
+	}.Handler()
+	rec := post(h, "/api/approve", `{"etapa":"arquitectura"}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Arquitectura aprobado por desconocido") {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestBuildSkipsInvalidStoryID(t *testing.T) {
+	root := t.TempDir()
+	// El esquema de stories.json no revisa el formato del id; Build sí, antes
+	// de usarlo en una ruta.
+	mustWrite(t, filepath.Join(root, ".rune", "stories.json"), `{"historias":[{"id":"../../secreto","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`)
+	st, err := Build(Options{Root: root, Git: fakeGit("main", nil, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Historias) != 0 || len(st.Avisos) != 1 || !strings.Contains(st.Avisos[0], "inválido") {
+		t.Fatalf("un id inválido se omite con un aviso: %+v", st)
+	}
+}
+
+func TestDecideOnRemoteOnlyBranch(t *testing.T) {
+	root, git := gitRepo(t)
+	// Simula una rama que solo existe en origin: se renombra la local como
+	// referencia remota.
+	if _, err := git(root, "update-ref", "refs/remotes/origin/feat/ep-01-h1", "feat/ep-01-h1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(root, "branch", "-D", "feat/ep-01-h1"); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := DecideOnStoryBranch(Options{Root: root, Git: git}, "EP-01-H1", spec.DecisionReplanear, "alcance nuevo", "Juan")
+	if err != nil || !strings.Contains(msg, "commit en feat/ep-01-h1") {
+		t.Fatalf("%q %v", msg, err)
+	}
+	if out, _ := git(root, "show", "feat/ep-01-h1:.rune/stories.json"); !strings.Contains(out, `"estado": "replanear"`) {
+		t.Fatalf("se crea la rama local desde origin con la decisión:\n%s", out)
+	}
 }
