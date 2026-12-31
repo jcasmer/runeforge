@@ -14,7 +14,7 @@ Runeforge es un plugin de Claude Code que convierte un requerimiento en un PR re
 | `skills/<nombre>/SKILL.md` | Una carpeta por skill |
 | `agents/` | Un archivo por subagente (rol) |
 | `hooks/` | Configuración de hooks (`hooks.json`) |
-| `internal/` | Código Go del proyecto |
+| `manifest.go` | Lee `plugin.json` embebido para el código Go |
 | `.github/workflows/` | CI |
 
 ## Comandos
@@ -34,7 +34,7 @@ Todo lo anterior debe pasar antes de abrir un PR.
 - Una rama por issue: `feat/<ficha>-<tema>`, por ejemplo `feat/2.2-schemas`.
 - Commits con prefijo convencional: `feat:`, `fix:`, `docs:`, `test:`, `chore:`, `ci:`.
 - El PR solo contiene lo que pide su issue; lo demás va en otro issue.
-- Al cambiar la versión, actualízala en `internal/version`, `plugin.json` y la skill `status`; una prueba verifica que coincidan.
+- La versión vive solo en `.claude-plugin/plugin.json`. El código Go y la skill `status` la leen de ahí; una prueba falla si aparece escrita en otro archivo.
 
 ## Reglas que no se rompen
 
