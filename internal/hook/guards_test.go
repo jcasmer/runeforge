@@ -97,6 +97,10 @@ func TestGuardEdit(t *testing.T) {
 		{"aprobaciones", "/repo/.rune/approvals.json", "/repo", "", p, "solo cambia con `rune approve`"},
 		{"registro en Windows", `E:\app\.rune\runs\general.jsonl`, "", "", nil, "lo escribe rune"},
 		{"archivo fuera de la raíz", "/otro/pago_test.go", "/repo", "rune:desarrollador", p, ""},
+		{"desarrollador edita project.yaml", "/repo/.rune/project.yaml", "/repo", "rune:desarrollador", p, "no modifica project.yaml"},
+		{"desarrollador edita una skill del proyecto", `E:\app\.rune\skills\revisar\SKILL.md`, "", "desarrollador", nil, "skills del proyecto"},
+		{"el orquestador ajusta project.yaml", "/repo/.rune/project.yaml", "/repo", "", p, ""},
+		{"el planificador escribe una skill del proyecto", "/repo/.rune/skills/crear-epicas/SKILL.md", "/repo", "rune:planificador", p, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

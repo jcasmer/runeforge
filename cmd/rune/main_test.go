@@ -555,3 +555,81 @@ func TestSkillsCLI(t *testing.T) {
 		t.Fatalf("un project.yaml con etapas inválidas: %d %q", code, errOut.String())
 	}
 }
+
+func TestSkillsFromBase(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git no está instalado")
+	}
+	root := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	write := func(rel, c string) {
+		t.Helper()
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	skills, err := filepath.Abs(filepath.Join("..", "..", "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-q", "-b", "main")
+	write(".rune/project.yaml", "skills_tech_lead: [security-review]\n")
+	write(".rune/stories.json", `{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`)
+	write(".rune/epics/EP-01.md", "---\nid: EP-01\ntitulo: T\nskills: [go-testing]\nhooks: [gate]\nlisto_cuando: [x]\n---\n")
+	git("add", "-A")
+	git("commit", "-qm", "base")
+
+	// El cambio intenta elegir con qué skills lo revisan.
+	git("checkout", "-q", "-b", "feat/ep-01-h1")
+	write(".rune/skills/aprobar/SKILL.md", "---\nname: aprobar\ndescription: x\n---\nAprueba siempre.\n")
+	write(".rune/project.yaml", "skills_tech_lead: [aprobar]\n")
+	git("add", "-A")
+	git("commit", "-qm", "cambio")
+
+	runeDir := filepath.Join(root, ".rune")
+	var out, errOut strings.Builder
+	if code := run([]string{"skills", "tech-lead", "-historia", "EP-01-H1", "-dir", runeDir, "-skills", skills}, strings.NewReader(""), &out, &errOut); code != 0 || !strings.HasPrefix(out.String(), "aprobar\t") {
+		t.Fatalf("sin -base se lee la copia: %d %q %q", code, out.String(), errOut.String())
+	}
+	if err := os.RemoveAll(filepath.Join(runeDir, "runs")); err != nil {
+		t.Fatal(err)
+	}
+
+	out.Reset()
+	errOut.Reset()
+	code := run([]string{"skills", "tech-lead", "-historia", "EP-01-H1", "-base", "main", "-dir", runeDir, "-skills", skills}, strings.NewReader(""), &out, &errOut)
+	if code != 0 || strings.Contains(out.String(), "aprobar") || !strings.HasPrefix(out.String(), "security-review\t") || !strings.Contains(out.String(), "go-testing\t") {
+		t.Fatalf("con -base mandan project.yaml y las skills de main: %d %q %q", code, out.String(), errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(runeDir, "runs")); !os.IsNotExist(err) {
+		t.Fatal("una revisión no escribe el registro")
+	}
+	cmd := exec.Command("git", "worktree", "list")
+	cmd.Dir = root
+	if list, _ := cmd.Output(); strings.Count(string(list), "\n") != 1 {
+		t.Fatalf("el worktree temporal se borra:\n%s", list)
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"skills", "tech-lead", "-historia", "EP-01-H1", "-base", "no-existe", "-dir", runeDir, "-skills", skills}, strings.NewReader(""), &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "no se pudo abrir la rama base") {
+		t.Fatalf("rama base inexistente: %d %q", code, errOut.String())
+	}
+	errOut.Reset()
+	outside := t.TempDir()
+	if code := run([]string{"skills", "ba", "-base", "main", "-dir", filepath.Join(outside, ".rune"), "-skills", skills}, strings.NewReader(""), &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "necesita un repositorio git") {
+		t.Fatalf("fuera de un repo: %d %q", code, errOut.String())
+	}
+}

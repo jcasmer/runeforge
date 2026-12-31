@@ -18,8 +18,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/jcasmer/runeforge/internal/spec"
 )
 
 // Tipos de evento.
@@ -89,7 +87,7 @@ func (e Event) Validate() error {
 		return errors.New("un checkpoint necesita un nombre válido y el commit completo")
 	case e.Tipo == TipoRestauracion && (e.Motivo == "" || e.Por == ""):
 		return errors.New("volver a un checkpoint necesita el motivo y quién lo hizo")
-	case e.Tipo == TipoSkills && !spec.ValidEtapa(e.Etapa):
+	case e.Tipo == TipoSkills && !etapas[e.Etapa]:
 		return fmt.Errorf("etapa desconocida %q", e.Etapa)
 	case e.Tipo == TipoSkills && !validSkills(e.Skills):
 		return errors.New("nombre de skill inválido")
@@ -98,6 +96,10 @@ func (e Event) Validate() error {
 	}
 	return nil
 }
+
+// etapas son las etapas que pueden recibir skills. Es la misma lista que
+// spec.Etapas (una prueba lo revisa); se repite para no acoplar paquetes.
+var etapas = map[string]bool{"analista": true, "ba": true, "arquitecto": true, "planificador": true, "qa": true, "desarrollador": true, "tech-lead": true}
 
 func validSkills(skills []string) bool {
 	for _, s := range skills {

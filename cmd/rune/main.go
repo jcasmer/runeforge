@@ -584,7 +584,7 @@ func storyDecide(args []string, stdout, stderr io.Writer) int {
 // (nombre<TAB>ruta), para que el flujo se las pase al subagente. Deja en el
 // registro qué skills recibió la etapa.
 func skillsCmd(args []string, stdout, stderr io.Writer) int {
-	const usage = "Uso: rune skills <etapa> [-historia <id>] [-dir .rune] [-skills <catálogo del plugin>]\n"
+	const usage = "Uso: rune skills <etapa> [-historia <id>] [-base <rama>] [-dir .rune] [-skills <catálogo del plugin>]\n"
 	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -599,10 +599,23 @@ func skillsCmd(args []string, stdout, stderr io.Writer) int {
 		defSkills = filepath.Join(root, "skills")
 	}
 	skillsDir := fs.String("skills", defSkills, "catálogo de skills del plugin")
+	base := fs.String("base", "", "lee project.yaml, las skills del proyecto y las épicas de esta rama, no de la copia (revisión)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
-	skills, err := spec.ResolveStageSkills(*dir, *skillsDir, etapa, *historia)
+	runeDir := *dir
+	if *base != "" {
+		// En una revisión, la configuración sale de la rama base: el autor
+		// del cambio no puede elegir con qué skills lo revisan.
+		d, cleanup, err := runeDirAt(runCmd("git"), *dir, *base)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		defer cleanup()
+		runeDir = d
+	}
+	skills, err := spec.ResolveStageSkills(runeDir, *skillsDir, etapa, *historia)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
@@ -615,11 +628,49 @@ func skillsCmd(args []string, stdout, stderr io.Writer) int {
 	if len(skills) == 0 {
 		_, _ = fmt.Fprintf(stderr, "La etapa %s no tiene skills asignadas.\n", etapa)
 	}
+	if *base != "" {
+		// Una revisión no escribe en el repositorio que revisa.
+		return 0
+	}
 	e := runlog.Event{Historia: *historia, Tipo: runlog.TipoSkills, Etapa: etapa, Skills: names}
 	if err := runlog.Append(*dir, e); err != nil {
 		_, _ = fmt.Fprintf(stderr, "aviso: no se pudo registrar: %v\n", err)
 	}
 	return 0
+}
+
+// runeDirAt abre ref en un worktree temporal y devuelve dónde queda la
+// carpeta .rune equivalente a dir. cleanup borra el worktree.
+func runeDirAt(git func(dir string, args ...string) (string, error), dir, ref string) (string, func(), error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	top, err := git(filepath.Dir(abs), "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", nil, fmt.Errorf("-base necesita un repositorio git: %w", err)
+	}
+	top = strings.TrimSpace(top)
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
+	if real, err := filepath.EvalSymlinks(top); err == nil {
+		top = real
+	}
+	rel, err := filepath.Rel(top, abs)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return "", nil, fmt.Errorf("%s no está dentro del repositorio", dir)
+	}
+	tmp, err := os.MkdirTemp("", "rune-base-")
+	if err != nil {
+		return "", nil, err
+	}
+	_ = os.Remove(tmp) // git worktree add crea la carpeta
+	if _, err := git(top, "worktree", "add", "--quiet", "--detach", tmp, ref); err != nil {
+		return "", nil, fmt.Errorf("no se pudo abrir la rama base %s: %w", ref, err)
+	}
+	cleanup := func() { _, _ = git(top, "worktree", "remove", "--force", tmp) }
+	return filepath.Join(tmp, rel), cleanup, nil
 }
 
 func checkpointCmd(args []string, stdout, stderr io.Writer) int {

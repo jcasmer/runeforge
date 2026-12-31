@@ -210,6 +210,11 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 	if runlog.IsLogPath(norm) {
 		return block("Bloqueado por Runeforge: el registro de .rune/runs/ lo escribe rune, no un agente.")
 	}
+	// project.yaml y .rune/skills deciden con qué skills trabajan QA y el
+	// tech lead: el desarrollador no puede cambiar quién lo revisa.
+	if lower := strings.ToLower(norm); isDeveloper(agentType) && (strings.HasSuffix(lower, "/.rune/project.yaml") || strings.Contains(lower, "/.rune/skills/")) {
+		return block("Bloqueado por Runeforge: el desarrollador no modifica project.yaml ni las skills del proyecto; deciden cómo se prueba y se revisa su trabajo.")
+	}
 	if p == nil || !isDeveloper(agentType) {
 		return allow()
 	}

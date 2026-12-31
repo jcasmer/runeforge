@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/jcasmer/runeforge/internal/spec"
 	"time"
 )
 
@@ -261,5 +263,16 @@ func TestSummarizeSkills(t *testing.T) {
 	}
 	if md := Summarize(events[:1]).Markdown(); !strings.Contains(md, "Planeación") {
 		t.Fatalf("solo con planeación también hay reporte:\n%s", md)
+	}
+}
+
+func TestEtapasMatchSpec(t *testing.T) {
+	if len(etapas) != len(spec.Etapas) {
+		t.Fatalf("runlog tiene %d etapas y spec %d", len(etapas), len(spec.Etapas))
+	}
+	for _, e := range spec.Etapas {
+		if !etapas[e] {
+			t.Errorf("falta la etapa %q en runlog", e)
+		}
 	}
 }
