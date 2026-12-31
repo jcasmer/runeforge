@@ -143,8 +143,11 @@ func TestReleaseWorkflow(t *testing.T) {
 	for _, line := range strings.Split(text, "\n") {
 		if _, ref, found := strings.Cut(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- ")), "uses: "); found {
 			at := strings.LastIndex(ref, "@")
-			sha := strings.Fields(ref[at+1:])[0]
-			if at < 0 || len(sha) != 40 {
+			if at < 0 {
+				t.Errorf("%q no dice qué versión usa", ref)
+				continue
+			}
+			if sha := strings.Fields(ref[at+1:]); len(sha) == 0 || len(sha[0]) != 40 {
 				t.Errorf("%q no está fijada por commit", ref)
 			}
 		}
