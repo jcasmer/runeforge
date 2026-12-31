@@ -21,12 +21,13 @@ const ApprovalsFile = "approvals.json"
 // carpeta: se aprueba completa (el corpus de la recolección).
 var Stages = map[string]string{
 	"fuentes":      SourcesDir + "/",
+	"dominio":      DomainFile,
 	"prd":          "prd.md",
 	"arquitectura": "architecture.md",
 }
 
 // StageNames son las etapas aprobables en el orden del flujo.
-var StageNames = []string{"fuentes", "prd", "arquitectura"}
+var StageNames = []string{"fuentes", "dominio", "prd", "arquitectura"}
 
 func unknownStage(etapa string) error {
 	return fmt.Errorf("etapa desconocida %q: se aprueban %s", etapa, strings.Join(StageNames, ", "))

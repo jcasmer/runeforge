@@ -298,18 +298,34 @@ func TestEnsureIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(root, ".gitignore"))
-	if string(data) != "node_modules/\n# Originales de la recolección de Runeforge: no van al repositorio.\n.rune/entrada/\n" {
+	want := "node_modules/\n# Originales de la recolección de Runeforge: no van al repositorio.\n.rune/entrada/\n# Temporales de Runeforge que deja una escritura interrumpida.\n.rune/.*.tmp\n"
+	if string(data) != want {
 		t.Fatalf("%q", data)
 	}
-	write(t, filepath.Join(root, ".gitignore"), []byte("/.rune/entrada\n"))
 	if err := EnsureIgnored(root, runeDir); err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(filepath.Join(root, ".gitignore")); string(data) != "/.rune/entrada\n" {
+	if data, _ := os.ReadFile(filepath.Join(root, ".gitignore")); string(data) != want {
+		t.Fatalf("la segunda vez no repite nada: %q", data)
+	}
+	write(t, filepath.Join(root, ".gitignore"), []byte("/.rune/entrada\n/.rune/.*.tmp\n"))
+	if err := EnsureIgnored(root, runeDir); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, ".gitignore")); string(data) != "/.rune/entrada\n/.rune/.*.tmp\n" {
 		t.Fatalf("una regla equivalente ya sirve: %q", data)
 	}
 	if err := EnsureIgnored(root, t.TempDir()); err != nil {
-		t.Fatal("una bandeja fuera del proyecto no toca .gitignore")
+		t.Fatal(".rune fuera del proyecto no toca .gitignore")
+	}
+	if err := os.Remove(filepath.Join(root, ".gitignore")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, ".gitignore"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureIgnored(root, runeDir); err == nil {
+		t.Fatal("un .gitignore que no se puede leer")
 	}
 }
 

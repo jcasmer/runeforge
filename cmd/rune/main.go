@@ -47,7 +47,8 @@ Comandos:
   skills <etapa> [-historia <id>]
                              lista las skills de una etapa (project.yaml y la épica) y lo registra
   fuentes <subcomando>       recolección: listar, subir, agregar, quitar, preparar y check
-  approve <etapa>            aprueba la versión actual: fuentes, prd o arquitectura
+  dominio check              revisa dominio.md y qué historias cubren cada regla de negocio
+  approve <etapa>            aprueba la versión actual: fuentes, dominio, prd o arquitectura
   approval status <etapa>    0 aprobada, 1 falta, 3 venció porque el documento cambió
   cover -min <N> <perfil>    falla si la cobertura de un perfil de Go queda bajo N
   cover -base <b> <perfil>   falla si la cobertura baja respecto al perfil base
@@ -94,6 +95,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return skillsCmd(args[1:], stdout, stderr)
 	case "fuentes":
 		return fuentesCmd(args[1:], stdout, stderr)
+	case "dominio":
+		return dominioCmd(args[1:], stdout, stderr)
 	case "approve":
 		return approveCmd(args[1:], stdout, stderr)
 	case "approval":
@@ -153,6 +156,10 @@ func initCmd(args []string, stdout, stderr io.Writer) int {
 
 	path := filepath.Join(*root, ".rune", "project.yaml")
 	if err := writeIfMissing(path, runeforge.ProjectTemplate(), stdout); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if err := fuentes.EnsureIgnored(*root, filepath.Join(*root, ".rune")); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -1036,7 +1043,7 @@ func checkpointCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 func approveCmd(args []string, stdout, stderr io.Writer) int {
-	const usage = "Uso: rune approve <fuentes|prd|arquitectura> [-nota \"…\"] [-por nombre] [-dir .rune]\n"
+	const usage = "Uso: rune approve <fuentes|dominio|prd|arquitectura> [-nota \"…\"] [-por nombre] [-dir .rune]\n"
 	if len(args) < 1 {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -1064,7 +1071,7 @@ func approveCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 func approvalCmd(args []string, stdout, stderr io.Writer) int {
-	const usage = "Uso: rune approval status <fuentes|prd|arquitectura> [-dir .rune]\n"
+	const usage = "Uso: rune approval status <fuentes|dominio|prd|arquitectura> [-dir .rune]\n"
 	if len(args) < 2 || args[0] != "status" {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2

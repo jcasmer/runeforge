@@ -575,7 +575,7 @@ func TestPlanningInState(t *testing.T) {
 		}
 		got[p.ID] = v
 	}
-	want := map[string]string{"contexto": "listo", "prd": "listo/aprobada", "arquitectura": "listo/vencida", "epicas": "pendiente", "historias": "listo"}
+	want := map[string]string{"contexto": "listo", "dominio": "pendiente/falta", "prd": "listo/aprobada", "arquitectura": "listo/vencida", "epicas": "pendiente", "historias": "listo"}
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s: %q, se esperaba %q", k, got[k], v)
@@ -595,7 +595,7 @@ func TestPlanningSkills(t *testing.T) {
 	for _, p := range st.Planeacion {
 		got[p.ID] = p.Etapa + ":" + strings.Join(p.Skills, ",")
 	}
-	want := map[string]string{"contexto": "analista:recolectar", "prd": "ba:", "epicas": "planificador:crear-epicas", "historias": "planificador:crear-epicas"}
+	want := map[string]string{"contexto": "analista:recolectar", "dominio": "analista:recolectar", "prd": "ba:", "epicas": "planificador:crear-epicas", "historias": "planificador:crear-epicas"}
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s: %q, se esperaba %q", k, got[k], v)
@@ -1028,7 +1028,9 @@ var (
 	staticClass  = regexp.MustCompile(`(?:^|[^:\w-])class="([^"]*)"`)
 	dynamicClass = regexp.MustCompile(`:class="([^"]*)"`)
 	quoted       = regexp.MustCompile(`'([^']*)'`)
-	objectKey    = regexp.MustCompile(`(?:[{,]\s*)(?:'([^']+)'|([\w-]+))\s*:`)
+	// Un selector de CSS con una clase reservada, también al final de línea.
+	reservedSelector = regexp.MustCompile(`(?m)\.(xs|sm|md|lg|xl|(?:lt|gt)-(?:xs|sm|md|lg|xl))(?:[\s,:{>.\[+~)]|$)`)
+	objectKey        = regexp.MustCompile(`(?:[{,]\s*)(?:'([^']+)'|([\w-]+))\s*:`)
 )
 
 // reservedClasses devuelve las clases reservadas por Quasar que usa el HTML
@@ -1060,6 +1062,22 @@ func reservedClasses(html string) []string {
 	return found
 }
 
+func TestReservedSelector(t *testing.T) {
+	for css, want := range map[string]bool{
+		".doc-md p { }":           false,
+		".md-code { }":            false,
+		".md { }":                 true,
+		"a.md,\n.x { }":           true,
+		".card .md\n{ }":          true,
+		".gt-sm:hover { }":        true,
+		"@media (min-width: 1px)": false,
+	} {
+		if got := reservedSelector.MatchString(css); got != want {
+			t.Errorf("%q: %v, se esperaba %v", css, got, want)
+		}
+	}
+}
+
 func TestReservedClasses(t *testing.T) {
 	for html, want := range map[string]string{
 		`<a class="doc-md md-code">`:               "",
@@ -1079,18 +1097,25 @@ func TestReservedClasses(t *testing.T) {
 // TestNoQuasarVisibilityClasses evita usar como clase propia los nombres que
 // Quasar reserva para la visibilidad por pantalla.
 func TestNoQuasarVisibilityClasses(t *testing.T) {
-	app, err := fs.ReadFile(Web(), "app.js")
-	if err != nil {
-		t.Fatal(err)
+	// Las plantillas van en app.js y en cualquier .html del panel.
+	pages, err := fs.Glob(Web(), "*.html")
+	if err != nil || len(pages) == 0 {
+		t.Fatalf("no encontré las páginas del panel: %v", err)
 	}
-	if found := reservedClasses(string(app)); len(found) > 0 {
-		t.Errorf("app.js usa %v, que Quasar reserva para la visibilidad por pantalla", found)
+	for _, name := range append([]string{"app.js"}, pages...) {
+		data, err := fs.ReadFile(Web(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found := reservedClasses(string(data)); len(found) > 0 {
+			t.Errorf("%s usa %v, que Quasar reserva para la visibilidad por pantalla", name, found)
+		}
 	}
 	css, err := fs.ReadFile(Web(), "studio.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := regexp.MustCompile(`\.(xs|sm|md|lg|xl|(?:lt|gt)-(?:xs|sm|md|lg|xl))[\s,:{>.\[]`).FindString(string(css)); m != "" {
+	if m := reservedSelector.FindString(string(css)); m != "" {
 		t.Errorf("studio.css define %q, que Quasar reserva para la visibilidad por pantalla", m)
 	}
 }

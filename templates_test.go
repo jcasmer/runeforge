@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/jcasmer/runeforge/internal/spec"
 )
 
 // TestGitHubTemplatesLeastPrivilege revisa las reglas de seguridad de los
@@ -151,5 +153,18 @@ func TestReleaseWorkflow(t *testing.T) {
 				t.Errorf("%q no está fijada por commit", ref)
 			}
 		}
+	}
+}
+
+// TestDomainTemplate revisa que la plantilla de dominio tenga el formato que
+// lee rune: si el analista la sigue, rune dominio check la acepta.
+func TestDomainTemplate(t *testing.T) {
+	data, err := os.ReadFile("templates/dominio.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, errs := spec.ParseDomain(data)
+	if len(errs) != 0 || len(d.Reglas) != 1 || d.Reglas[0].ID != "RN-01" || d.Reglas[0].Fuente == "" {
+		t.Fatalf("plantilla de dominio: %+v %v", d, errs)
 	}
 }

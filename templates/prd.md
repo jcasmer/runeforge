@@ -17,7 +17,7 @@ Qué cambia cuando esto esté terminado y cómo se mide.
 
 ## Criterios de aceptación
 
-- [ ] Criterio que una prueba o una persona puede comprobar sin interpretar.
+- [ ] Criterio que una prueba o una persona puede comprobar sin interpretar. Si comprueba una regla de negocio, cita su número de `dominio.md` al final: (RN-01).
 
 ## Fuera de alcance
 

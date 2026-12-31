@@ -49,6 +49,9 @@ func TestInitDoesNotOverwrite(t *testing.T) {
 	if code := run([]string{"init", "-root", root}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("init falló: %s", errOut.String())
 	}
+	if data, _ := os.ReadFile(filepath.Join(root, ".gitignore")); !strings.Contains(string(data), ".rune/.*.tmp") {
+		t.Fatalf("init ignora los temporales de .rune: %q", data)
+	}
 	path := filepath.Join(root, ".rune", "project.yaml")
 	if err := os.WriteFile(path, []byte("test: make test\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -818,5 +821,44 @@ func TestFlagsFirst(t *testing.T) {
 		if got := flagsFirst(tt.in, "dir"); strings.Join(got, " ") != strings.Join(tt.want, " ") {
 			t.Errorf("%v: %v", tt.in, got)
 		}
+	}
+}
+
+func TestDominioCmd(t *testing.T) {
+	dir := t.TempDir()
+	var out, errOut strings.Builder
+	if code := dominioCmd(nil, &out, &errOut); code != 2 {
+		t.Fatalf("sin subcomando: %d", code)
+	}
+	if code := dominioCmd([]string{"check", "-dir", dir}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "no hay dominio.md") {
+		t.Fatalf("sin dominio: %d %q", code, errOut.String())
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("dominio.md", "### RN-01: Una vez\nUn pago se concilia una vez.\n- Fuente: requerimiento\n\n### RN-02: Decimales\nDos decimales.\n- Fuente: requerimiento\n")
+	out.Reset()
+	if code := dominioCmd([]string{"check", "-dir", dir}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "2 regla(s)") || strings.Contains(out.String(), "sin historias") {
+		t.Fatalf("sin historias todavía: %d %q", code, out.String())
+	}
+	write("stories.json", `{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"a","criterios":["Dado RN-01"],"pasa":false,"intentos":0}]}`)
+	out.Reset()
+	if code := dominioCmd([]string{"check", "-dir", dir}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "RN-01  Una vez  → [EP-01-H1]") || !strings.Contains(out.String(), "RN-02  Decimales  (sin historias)") || !strings.Contains(out.String(), "Aviso: 1 regla(s)") {
+		t.Fatalf("cobertura: %d %q", code, out.String())
+	}
+	write("stories.json", `{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"a","criterios":["RN-05"],"pasa":false,"intentos":0}]}`)
+	errOut.Reset()
+	if code := dominioCmd([]string{"check", "-dir", dir}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "EP-01-H1 cita RN-05") {
+		t.Fatalf("regla que no existe: %d %q", code, errOut.String())
+	}
+	write("stories.json", `{roto`)
+	if code := dominioCmd([]string{"check", "-dir", dir}, &out, &errOut); code != 1 {
+		t.Fatal("stories.json roto")
+	}
+	if code := dominioCmd([]string{"check", "-x"}, &out, &errOut); code != 2 {
+		t.Fatal("bandera desconocida")
 	}
 }
