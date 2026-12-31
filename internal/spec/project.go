@@ -19,11 +19,14 @@ type Project struct {
 	// Skills por etapa (skills_<etapa>), además de las de la épica en las
 	// etapas de historia. Opcional.
 	Skills map[string][]string
+	// Fuentes que junta la etapa de recolección: rutas de archivos o
+	// carpetas, o mcp:<conector> para un conector. Opcional.
+	Fuentes []string
 }
 
 var projectKeys = map[string]bool{
 	"test": true, "lint": true, "format": true, "coverage": true,
-	"herramientas": true, "pruebas": true, "ramas_protegidas": true,
+	"herramientas": true, "pruebas": true, "ramas_protegidas": true, "fuentes": true,
 }
 
 // ParseProject lee y valida project.yaml. Devuelve todos los problemas.
@@ -79,6 +82,18 @@ func ParseProject(data []byte) (Project, []error) {
 	p.Pruebas = list("pruebas")
 	p.RamasProtegidas = list("ramas_protegidas")
 
+	if f, ok := fields["fuentes"]; ok {
+		if !f.IsList {
+			errs = append(errs, fmt.Errorf("\"fuentes\" debe ser una lista, como [docs/, mcp:google-drive]"))
+		}
+		for _, src := range f.List {
+			if err := validSource(src); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		p.Fuentes = f.List
+	}
+
 	stages, serrs := parseStageSkills(fields)
 	p.Skills = stages
 	errs = append(errs, serrs...)
@@ -87,4 +102,37 @@ func ParseProject(data []byte) (Project, []error) {
 		errs = append(errs, fmt.Errorf("\"format\" debe incluir {archivo}, que se reemplaza por la ruta editada"))
 	}
 	return p, errs
+}
+
+// validSource revisa una entrada de fuentes: una ruta o mcp:<conector>.
+func validSource(src string) error {
+	switch {
+	case strings.TrimSpace(src) == "":
+		return fmt.Errorf("\"fuentes\" tiene una entrada vacía")
+	case strings.HasPrefix(src, "mcp:") && !sourceID.MatchString(strings.TrimPrefix(src, "mcp:")):
+		return fmt.Errorf("fuente %q: el conector va como mcp:<nombre>, en minúsculas, como mcp:google-drive", src)
+	}
+	return nil
+}
+
+// ProjectSources lee solo las fuentes de project.yaml, aunque el resto esté
+// incompleto: la recolección es lo primero de la planeación.
+func ProjectSources(data []byte) ([]string, error) {
+	fields, err := ParseFlatYAML(data)
+	if err != nil {
+		return nil, err
+	}
+	f, ok := fields["fuentes"]
+	if !ok {
+		return nil, nil
+	}
+	if !f.IsList {
+		return nil, fmt.Errorf("\"fuentes\" debe ser una lista")
+	}
+	for _, src := range f.List {
+		if err := validSource(src); err != nil {
+			return nil, err
+		}
+	}
+	return f.List, nil
 }

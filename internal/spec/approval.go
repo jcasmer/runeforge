@@ -17,10 +17,19 @@ import (
 const ApprovalsFile = "approvals.json"
 
 // Stages son las etapas de la planeación que una persona aprueba, con el
-// documento que aprueba en cada una.
+// documento que aprueba en cada una. Una ruta que termina en / es una
+// carpeta: se aprueba completa (el corpus de la recolección).
 var Stages = map[string]string{
+	"fuentes":      SourcesDir + "/",
 	"prd":          "prd.md",
 	"arquitectura": "architecture.md",
+}
+
+// StageNames son las etapas aprobables en el orden del flujo.
+var StageNames = []string{"fuentes", "prd", "arquitectura"}
+
+func unknownStage(etapa string) error {
+	return fmt.Errorf("etapa desconocida %q: se aprueban %s", etapa, strings.Join(StageNames, ", "))
 }
 
 // Approval es una aprobación: quién aprobó qué versión del documento.
@@ -80,7 +89,21 @@ func loadApprovals(runeDir string) ([]Approval, error) {
 func docHash(runeDir, etapa string) (string, string, error) {
 	file, ok := Stages[etapa]
 	if !ok {
-		return "", "", fmt.Errorf("etapa desconocida %q: se aprueban prd y arquitectura", etapa)
+		return "", "", unknownStage(etapa)
+	}
+	if strings.HasSuffix(file, "/") {
+		dir := filepath.Join(runeDir, strings.TrimSuffix(file, "/"))
+		if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+			return file, "", fmt.Errorf("no existe .rune/%s: no hay nada que aprobar", file)
+		}
+		hash, n, err := dirHash(dir)
+		if err != nil {
+			return file, "", err
+		}
+		if n == 0 {
+			return file, "", fmt.Errorf(".rune/%s está vacía", file)
+		}
+		return file, hash, nil
 	}
 	data, err := os.ReadFile(filepath.Join(runeDir, file))
 	if errors.Is(err, os.ErrNotExist) {
@@ -126,7 +149,7 @@ func Approve(runeDir, etapa, por, nota string, now time.Time) (Approval, error) 
 // documento. Devuelve la última aprobación de la etapa, si hay.
 func ApprovalStatus(runeDir, etapa string) (Approval, ApprovalState, error) {
 	if _, ok := Stages[etapa]; !ok {
-		return Approval{}, 0, fmt.Errorf("etapa desconocida %q: se aprueban prd y arquitectura", etapa)
+		return Approval{}, 0, unknownStage(etapa)
 	}
 	list, err := loadApprovals(runeDir)
 	if err != nil {
@@ -146,4 +169,21 @@ func ApprovalStatus(runeDir, etapa string) (Approval, ApprovalState, error) {
 		return *last, ApprovalStale, nil
 	}
 	return *last, ApprovalApproved, nil
+}
+
+// DocText devuelve lo que una persona revisa antes de aprobar una etapa: el
+// documento, o el corpus completo en la etapa de fuentes.
+func DocText(runeDir, etapa string) (string, error) {
+	file, ok := Stages[etapa]
+	if !ok {
+		return "", unknownStage(etapa)
+	}
+	if etapa == "fuentes" {
+		return SourcesText(runeDir)
+	}
+	data, err := os.ReadFile(filepath.Join(runeDir, file))
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
 }
