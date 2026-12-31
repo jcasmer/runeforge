@@ -23,6 +23,14 @@ Qué cambia cuando esto esté terminado y cómo se mide.
 
 Lo que no se hace en este requerimiento.
 
+## Fases siguientes
+
+Lo que queda para después de la primera versión.
+
+## Decisiones para validar
+
+Decisiones que tomó el BA para cerrar vacíos del pedido. La persona que aprueba las confirma o las cambia.
+
 ## Aprobación
 
 Aprobado por: <persona> · Fecha: <AAAA-MM-DD>
