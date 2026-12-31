@@ -141,7 +141,7 @@ func Run(name string, stdin io.Reader, stderr io.Writer, env Env) int {
 		if root != "" || in.Cwd != "" {
 			branch = env.CurrentBranch(firstNonEmpty(root, in.Cwd))
 		}
-		d = GuardBash(in.ToolInput.Command, protected(p), branch, env.NoPush)
+		d = GuardBashAs(in.ToolInput.Command, protected(p), branch, env.NoPush, in.AgentType)
 	case "guard-edit":
 		file := in.ToolInput.Path()
 		var p *spec.Project
