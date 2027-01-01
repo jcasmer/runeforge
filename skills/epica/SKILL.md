@@ -29,6 +29,7 @@ Para cada historia pendiente, en orden:
 Resume por historia: si pasó, cuántos intentos usó, su rama y si quedó algo pendiente. Las ramas quedan listas para que una persona haga push y abra los PR; ningún agente hace merge.
 
 ## Reglas
+- Cada subagente corre en primer plano: al delegar, espera su resultado en la misma vuelta (con la herramienta Agent, `run_in_background: false`). Nunca termines tu turno esperando que un subagente avise: en un workflow de GitHub no hay nadie que te retome, y la sesión se cierra sin resultado.
 - Una historia a la vez. Nunca mezcles cambios de dos historias en una rama.
 - Las reglas de `/rune:historia` aplican a cada historia, incluido que solo `rune story mark` cambia `stories.json` y que volver a un checkpoint o decidir es de una persona.
 - Si el contexto de la conversación se vuelve muy largo, termina la historia en curso, resume y pídele a la persona que siga con `/rune:epica $0` en una sesión nueva: las historias que ya pasaron se saltan solas.
