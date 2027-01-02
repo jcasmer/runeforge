@@ -30,6 +30,7 @@ const (
 	TipoCheckpoint   = "checkpoint"   // un punto al que se puede volver
 	TipoRestauracion = "restauracion" // una persona volvió a un checkpoint
 	TipoSkills       = "skills"       // las skills que recibió una etapa
+	TipoAgente       = "agente"       // el agente que corrió una etapa (rune run)
 )
 
 // General es el archivo de los eventos que no son de una historia.
@@ -56,9 +57,10 @@ type Event struct {
 	Commit     string    `json:"commit,omitempty"` // commit del checkpoint
 	Etapa      string    `json:"etapa,omitempty"`  // etapa que recibió las skills
 	Skills     []string  `json:"skills,omitempty"` // skills de la etapa
+	Agente     string    `json:"agente,omitempty"` // agente que corrió la etapa
 }
 
-var tipos = map[string]bool{TipoIntento: true, TipoBloqueo: true, TipoGate: true, TipoCorrida: true, TipoDecision: true, TipoCheckpoint: true, TipoRestauracion: true, TipoSkills: true}
+var tipos = map[string]bool{TipoIntento: true, TipoBloqueo: true, TipoGate: true, TipoCorrida: true, TipoDecision: true, TipoCheckpoint: true, TipoRestauracion: true, TipoSkills: true, TipoAgente: true}
 
 var (
 	checkpointName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
@@ -91,6 +93,8 @@ func (e Event) Validate() error {
 		return fmt.Errorf("etapa desconocida %q", e.Etapa)
 	case e.Tipo == TipoSkills && !validSkills(e.Skills):
 		return errors.New("nombre de skill inválido")
+	case e.Tipo == TipoAgente && (!etapas[e.Etapa] || !agentes[e.Agente]):
+		return fmt.Errorf("un evento de agente necesita una etapa y un agente válidos (%q, %q)", e.Etapa, e.Agente)
 	case e.CostoUSD < 0 || e.DuracionMS < 0 || e.Turnos < 0:
 		return errors.New("costo, duración y turnos no pueden ser negativos")
 	}
@@ -100,6 +104,10 @@ func (e Event) Validate() error {
 // etapas son las etapas que pueden recibir skills. Es la misma lista que
 // spec.Etapas (una prueba lo revisa); se repite para no acoplar paquetes.
 var etapas = map[string]bool{"analista": true, "ba": true, "arquitecto": true, "planificador": true, "qa": true, "desarrollador": true, "tech-lead": true}
+
+// agentes son los agentes que pueden correr una etapa. Es la misma lista que
+// spec.Agentes (una prueba lo revisa).
+var agentes = map[string]bool{"claude": true, "gemini": true, "codex": true, "antigravity": true}
 
 func validSkills(skills []string) bool {
 	for _, s := range skills {

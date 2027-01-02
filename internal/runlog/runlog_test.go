@@ -287,3 +287,26 @@ func TestSummarizeEmptyJSON(t *testing.T) {
 		t.Fatalf("sin corridas, historias va como lista vacía y no null: %s", data)
 	}
 }
+
+func TestAgentesMatchSpec(t *testing.T) {
+	if len(agentes) != len(spec.Agentes) {
+		t.Fatalf("runlog tiene %d agentes y spec %d", len(agentes), len(spec.Agentes))
+	}
+	for _, a := range spec.Agentes {
+		if !agentes[a] {
+			t.Errorf("falta el agente %q en runlog", a)
+		}
+	}
+	ok := Event{Fecha: time.Now(), Tipo: TipoAgente, Etapa: "desarrollador", Agente: "codex"}
+	if err := ok.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []Event{
+		{Fecha: time.Now(), Tipo: TipoAgente, Etapa: "desarrollador", Agente: "cursor"},
+		{Fecha: time.Now(), Tipo: TipoAgente, Etapa: "diseño", Agente: "claude"},
+	} {
+		if err := bad.Validate(); err == nil {
+			t.Errorf("%+v debería ser inválido", bad)
+		}
+	}
+}

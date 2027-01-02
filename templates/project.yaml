@@ -37,3 +37,13 @@ ramas_protegidas: [main]
 # carpetas, o mcp:<conector>. El corpus queda en .rune/fuentes y una persona
 # lo aprueba con rune approve fuentes.
 # fuentes: [docs/, ../especificaciones/, mcp:google-drive]
+
+# Agente de cada etapa (opcional): claude, codex, antigravity o gemini. Sin
+# nada, todo corre con claude. agente vale para todo el proyecto y
+# agente_<etapa> cambia solo esa etapa. Se puede cambiar en cualquier
+# momento: aplica desde la siguiente etapa que corra. El tech lead revisa
+# mejor si no es el mismo agente que el desarrollador.
+# agente: claude
+# agente_arquitecto: antigravity
+# agente_desarrollador: claude
+# agente_tech_lead: codex

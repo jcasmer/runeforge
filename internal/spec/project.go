@@ -22,6 +22,11 @@ type Project struct {
 	// Fuentes que junta la etapa de recolección: rutas de archivos o
 	// carpetas, o mcp:<conector> para un conector. Opcional.
 	Fuentes []string
+	// Agente corre las etapas sin agente propio (agente); AgentesEtapa, el
+	// de cada etapa que lo declara (agente_<etapa>). Opcionales: usa
+	// AgentFor para saber cuál corre una etapa.
+	Agente       string
+	AgentesEtapa map[string]string
 }
 
 var projectKeys = map[string]bool{
@@ -39,7 +44,7 @@ func ParseProject(data []byte) (Project, []error) {
 	var errs []error
 	var unknown []string
 	for k := range fields {
-		if !projectKeys[k] && !isStageKey(k) {
+		if !projectKeys[k] && !isStageKey(k) && !isAgentKey(k) {
 			unknown = append(unknown, k)
 		}
 	}
@@ -97,6 +102,10 @@ func ParseProject(data []byte) (Project, []error) {
 	stages, serrs := parseStageSkills(fields)
 	p.Skills = stages
 	errs = append(errs, serrs...)
+
+	def, agents, aerrs := parseAgents(fields)
+	p.Agente, p.AgentesEtapa = def, agents
+	errs = append(errs, aerrs...)
 
 	if p.Format != "" && !strings.Contains(p.Format, "{archivo}") {
 		errs = append(errs, fmt.Errorf("\"format\" debe incluir {archivo}, que se reemplaza por la ruta editada"))

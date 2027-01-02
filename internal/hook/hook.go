@@ -10,7 +10,6 @@
 package hook
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -84,12 +83,16 @@ type Env struct {
 	// NoPush bloquea cualquier git push del agente. Los workflows de
 	// GitHub lo activan con RUNE_NO_PUSH=1.
 	NoPush bool
+	// Rol es el rol que corre, si el JSON del agente no lo trae (Gemini CLI
+	// y Codex no lo mandan). rune run lo pone en RUNE_ROL.
+	Rol string
 }
 
 // DefaultEnv usa git y ejecuta comandos reales.
 func DefaultEnv() Env {
 	return Env{
 		NoPush: os.Getenv("RUNE_NO_PUSH") == "1",
+		Rol:    os.Getenv("RUNE_ROL"),
 		CurrentBranch: func(dir string) string {
 			// symbolic-ref funciona también en un repo sin commits.
 			out, err := exec.Command("git", "-C", dir, "symbolic-ref", "--short", "HEAD").Output()
@@ -121,14 +124,28 @@ func DefaultEnv() Env {
 	}
 }
 
-// Run ejecuta el hook name con el JSON de stdin y devuelve el código de
-// salida que espera Claude Code: 0 sigue, 2 bloquea, otro es un error que no
-// bloquea.
+// Run ejecuta el hook name con el JSON de stdin de Claude Code y devuelve el
+// código de salida: 0 sigue, 2 bloquea, otro es un error que no bloquea.
 func Run(name string, stdin io.Reader, stderr io.Writer, env Env) int {
-	var in Input
-	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
+	return RunFormat(name, FormatClaude, stdin, stderr, env)
+}
+
+// RunFormat es Run para el JSON de otro agente. Gemini CLI y Codex también
+// bloquean con el código 2 y el motivo en stderr.
+func RunFormat(name, format string, stdin io.Reader, stderr io.Writer, env Env) int {
+	data, err := io.ReadAll(stdin)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "rune hook %s: %v\n", name, err)
+		return 1
+	}
+	ev, err := parseEvent(format, data)
+	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "rune hook %s: entrada inválida: %v\n", name, err)
 		return 1
+	}
+	in := ev.in
+	if in.AgentType == "" {
+		in.AgentType = env.Rol
 	}
 
 	var d Decision
@@ -143,17 +160,22 @@ func Run(name string, stdin io.Reader, stderr io.Writer, env Env) int {
 		}
 		d = GuardBashAs(in.ToolInput.Command, protected(p), branch, env.NoPush, in.AgentType)
 	case "guard-edit":
-		file := in.ToolInput.Path()
-		var p *spec.Project
-		root, p = findProject(filepath.Dir(file))
-		d = GuardEdit(file, in.ToolInput.Text(), root, p, in.AgentType)
+		// Un parche puede tocar varios archivos: basta uno bloqueado.
+		for _, e := range ev.edits {
+			var p *spec.Project
+			root, p = findProject(filepath.Dir(e.Path))
+			if d = GuardEdit(e.Path, e.Text, root, p, in.AgentType); d.Block {
+				break
+			}
+		}
 	case "format":
-		file := in.ToolInput.Path()
-		root, p := findProject(filepath.Dir(file))
-		if err := Format(file, root, p, env.Run); err != nil {
-			// El formato es una comodidad: el lint y las pruebas son los
-			// controles. Un fallo queda en stderr, que Claude no ve.
-			_, _ = fmt.Fprintf(stderr, "rune hook format: %v\n", err)
+		for _, e := range ev.edits {
+			r, p := findProject(filepath.Dir(e.Path))
+			if err := Format(e.Path, r, p, env.Run); err != nil {
+				// El formato es una comodidad: el lint y las pruebas son los
+				// controles. Un fallo queda en stderr, que el agente no ve.
+				_, _ = fmt.Fprintf(stderr, "rune hook format: %v\n", err)
+			}
 		}
 		return 0
 	case "gate":

@@ -55,6 +55,27 @@ func Doctor(root string, lookPath func(string) (string, error)) []Check {
 			checks = append(checks, Check{tool, false, "no está instalado o no está en el PATH"})
 		}
 	}
+	// El CLI de cada agente que project.yaml declara. El agente por defecto
+	// no se revisa: es el que corre el flujo, y en un workflow puede no
+	// estar en el PATH.
+	seen := map[string]bool{}
+	declared := []string{p.Agente}
+	for _, etapa := range Etapas {
+		declared = append(declared, p.AgentesEtapa[etapa])
+	}
+	for _, a := range declared {
+		if a == "" || seen[a] {
+			continue
+		}
+		seen[a] = true
+		cli := AgentCLI[a]
+		name := "agente " + a
+		if found, err := lookPath(cli); err == nil {
+			checks = append(checks, Check{name, true, found})
+		} else {
+			checks = append(checks, Check{name, false, cli + " no está instalado o no está en el PATH"})
+		}
+	}
 	return checks
 }
 
