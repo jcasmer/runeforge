@@ -65,6 +65,12 @@ func GuardBashAs(command string, protectedBranches []string, currentBranch strin
 			if agentType != "" && len(args) > 2 && args[1] == "story" && args[2] == "add" {
 				return block("Bloqueado por Runeforge: las historias nuevas las agrega quien orquesta la planeación, no un subagente.")
 			}
+			// rune run lanza otro agente, que puede editar sin pedir
+			// permiso: un subagente no se delega trabajo, y un rol de solo
+			// lectura no consigue así quien edite por él.
+			if agentType != "" && len(args) > 1 && args[1] == "run" {
+				return block("Bloqueado por Runeforge: rune run lo usa quien orquesta el flujo, no un subagente. Si hace falta otra etapa, explícalo en tu resumen.")
+			}
 			if len(args) > 2 && args[1] == "story" && args[2] == "decide" {
 				return block("Bloqueado por Runeforge: decidir sobre una historia es de una persona. Explica la situación y espera su decisión.")
 			}
@@ -88,6 +94,13 @@ func GuardBashAs(command string, protectedBranches []string, currentBranch strin
 		}
 		if agentType != "" && writesProtected(seg, args, ".rune/project.yaml") {
 			return block("Bloqueado por Runeforge: ningún subagente modifica project.yaml; decide los comandos, las skills de cada etapa y las fuentes.")
+		}
+		if agentType != "" {
+			for _, c := range HookConfigs {
+				if writesProtected(seg, args, c) {
+					return block(hookConfigMsg)
+				}
+			}
 		}
 		if writesProtected(seg, args, fuentesRecord) {
 			return block("Bloqueado por Runeforge: el registro de fuentes declaradas solo cambia con `rune fuentes agregar` o `quitar`, que corre una persona.")
@@ -253,6 +266,9 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 	if agentType != "" && strings.HasSuffix(lower, "/.rune/project.yaml") {
 		return block("Bloqueado por Runeforge: ningún subagente modifica project.yaml; decide los comandos, las skills de cada etapa y las fuentes. Si hace falta un cambio, explícalo en tu resumen.")
 	}
+	if agentType != "" && isHookConfig(lower) {
+		return block(hookConfigMsg)
+	}
 	if strings.HasSuffix(lower, "/.rune/"+fuentesRecord) {
 		return block("Bloqueado por Runeforge: el registro de fuentes declaradas solo cambia con `rune fuentes agregar` o `quitar`, que corre una persona.")
 	}
@@ -276,6 +292,21 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 
 // isDeveloper reconoce al subagente desarrollador con o sin el prefijo del
 // plugin (rune:desarrollador).
+// HookConfigs son los archivos donde cada agente declara sus hooks. Un
+// subagente que los cambia se quita las barreras para la corrida siguiente.
+var HookConfigs = []string{".claude/settings.json", ".claude/settings.local.json", ".gemini/settings.json", ".codex/hooks.json"}
+
+const hookConfigMsg = "Bloqueado por Runeforge: ningún subagente modifica la configuración de hooks de un agente; son sus barreras. Si hace falta un cambio, explícalo en tu resumen."
+
+func isHookConfig(lower string) bool {
+	for _, c := range HookConfigs {
+		if strings.HasSuffix(lower, "/"+c) {
+			return true
+		}
+	}
+	return false
+}
+
 func isDeveloper(agentType string) bool {
 	return agentType == "desarrollador" || strings.HasSuffix(agentType, ":desarrollador")
 }

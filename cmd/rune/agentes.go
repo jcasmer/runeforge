@@ -1,13 +1,16 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/jcasmer/runeforge/internal/runlog"
@@ -92,28 +95,96 @@ func agentCommand(agente, prompt string) ([]string, error) {
 	return nil, fmt.Errorf("todavía no hay adaptador para %s", agente)
 }
 
+// hookSetup es dónde declara sus hooks cada agente y en qué eventos tiene
+// que estar cada barrera de Runeforge.
+type hookSetup struct {
+	file     string
+	required map[string][]string // evento → hooks
+}
+
+var hookSetups = map[string]hookSetup{
+	"gemini": {file: ".gemini/settings.json", required: map[string][]string{
+		"BeforeTool": {"guard-bash", "guard-edit"},
+		"AfterAgent": {"gate"},
+	}},
+	"codex": {file: ".codex/hooks.json", required: map[string][]string{
+		"PreToolUse": {"guard-bash", "guard-edit"},
+		"Stop":       {"gate"},
+	}},
+}
+
 // hooksInstalled dice si los hooks de Runeforge están configurados para el
 // agente en el proyecto. rune run no lanza un agente sin sus barreras: sin
 // hooks, un agente que edita sin pedir permiso no tendría ningún control.
+// Lee el JSON: cada barrera tiene que ser un hook de tipo command en su
+// evento, no un texto en cualquier parte del archivo.
 func hooksInstalled(root, agente string) error {
-	file, want := "", ""
-	switch agente {
-	case "claude":
+	if agente == "claude" {
 		// Los hooks vienen con el plugin de Claude Code.
 		return nil
-	case "gemini":
-		file, want = filepath.Join(root, ".gemini", "settings.json"), "rune hook guard-bash -formato gemini"
-	case "codex":
-		file, want = filepath.Join(root, ".codex", "hooks.json"), "rune hook guard-bash -formato codex"
-	default:
+	}
+	setup, ok := hookSetups[agente]
+	if !ok {
 		return fmt.Errorf("todavía no hay adaptador para %s", agente)
 	}
-	data, err := os.ReadFile(file)
-	if err != nil || !strings.Contains(string(data), want) {
-		rel, _ := filepath.Rel(root, file)
-		return fmt.Errorf("faltan los hooks de Runeforge para %s en %s: sin ellos el agente correría sin barreras", agente, filepath.ToSlash(rel))
+	missing := func(what string) error {
+		return fmt.Errorf("faltan los hooks de Runeforge para %s en %s (%s): sin ellos el agente correría sin barreras", agente, setup.file, what)
+	}
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(setup.file)))
+	if err != nil {
+		return missing("no se pudo leer")
+	}
+	var cfg struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Type     string `json:"type"`
+				Command  string `json:"command"`
+				Enabled  *bool  `json:"enabled"`
+				Disabled bool   `json:"disabled"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return missing("el JSON no es válido")
+	}
+	events := make([]string, 0, len(setup.required))
+	for ev := range setup.required {
+		events = append(events, ev)
+	}
+	sort.Strings(events)
+	for _, ev := range events {
+		found := map[string]bool{}
+		for _, group := range cfg.Hooks[ev] {
+			for _, h := range group.Hooks {
+				if (h.Type != "" && h.Type != "command") || h.Disabled || (h.Enabled != nil && !*h.Enabled) {
+					continue
+				}
+				if name, ok := runeHook(h.Command, agente); ok {
+					found[name] = true
+				}
+			}
+		}
+		for _, name := range setup.required[ev] {
+			if !found[name] {
+				return missing(fmt.Sprintf("%s en %s", name, ev))
+			}
+		}
 	}
 	return nil
+}
+
+// runeHook reconoce `rune hook <nombre> -formato <agente>`, con rune por
+// su nombre o por su ruta.
+func runeHook(command, agente string) (string, bool) {
+	f := strings.Fields(command)
+	if len(f) != 5 || f[1] != "hook" || f[3] != "-formato" || f[4] != agente {
+		return "", false
+	}
+	base := strings.ToLower(path.Base(strings.ReplaceAll(strings.Trim(f[0], `"'`), `\`, "/")))
+	if base != "rune" && base != "rune.exe" {
+		return "", false
+	}
+	return f[2], true
 }
 
 // agentRun corre una etapa con el agente que le asigna project.yaml: arma el

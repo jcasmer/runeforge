@@ -183,7 +183,7 @@ agente_tech_lead: codex
 
 - **Cambiarlo es editar esas líneas**, también con el proyecto empezado: aplica desde la siguiente etapa que corra. Lo recomendable es cambiar entre historias, no en medio de una. Las aprobaciones no cambian: guardan el hash del documento, no quién lo escribió.
 - **Las mismas barreras para todos.** `rune hook` entiende el formato de cada agente (`-formato gemini`, `-formato codex`) y aplica los mismos guardias: un push a `main`, un merge o una edición de `stories.json` se bloquean igual con cualquiera.
-- **`rune run <etapa>`** lanza el agente de esa etapa sin interacción, con su rol, sus skills y el rol en `RUNE_ROL` para los hooks, y deja en el registro qué agente la corrió. No lanza un agente que no tenga configurados los hooks de Runeforge: sin ellos correría sin barreras.
+- **`rune run <etapa>`** lanza el agente de esa etapa sin interacción, con su rol, sus skills y el rol en `RUNE_ROL` para los hooks, y deja en el registro qué agente la corrió. No lanza un agente que no tenga configurados los hooks de Runeforge (`guard-bash` y `guard-edit` antes de cada herramienta, `gate` al terminar): sin ellos correría sin barreras. Solo lo corre quien orquesta; un subagente no puede lanzar otro agente ni tocar la configuración de hooks.
 - **Avisos.** `rune validate` avisa si el tech lead y el desarrollador son el mismo agente: la revisión es más independiente con modelos distintos. `rune doctor` revisa que esté instalado el CLI de cada agente que declares.
 
 La instalación de los hooks y los comandos de cada agente llega en las siguientes entregas.

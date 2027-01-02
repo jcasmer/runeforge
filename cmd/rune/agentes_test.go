@@ -56,7 +56,7 @@ func TestAgenteAndRun(t *testing.T) {
 	}
 	write(".rune/stories.json", `{"historias":[{"id":"EP-01-H1","epica":"EP-01","titulo":"t","criterios":["c"],"pasa":false,"intentos":0}]}`)
 	write(".rune/epics/EP-01.md", "---\nid: EP-01\ntitulo: t\nskills: [go-testing]\nhooks: []\nlisto_cuando:\n  - listo\n---\n")
-	write(".codex/hooks.json", `{"hooks":{"PreToolUse":[{"matcher":"^Bash$","hooks":[{"type":"command","command":"rune hook guard-bash -formato codex"}]}]}}`)
+	write(".codex/hooks.json", codexHooks)
 	if code := run("desarrollador", "-tarea", "Implementa EP-01-H1", "-historia", "EP-01-H1"); code != 3 {
 		t.Fatalf("con hooks devuelve el código del agente: %d %q", code, errOut.String())
 	}
@@ -90,7 +90,7 @@ func TestAgenteAndRun(t *testing.T) {
 	if code := run("arquitecto", "-tarea", "x"); code != 1 || !strings.Contains(errOut.String(), ".gemini/settings.json") {
 		t.Fatalf("gemini sin hooks: %d %q", code, errOut.String())
 	}
-	write(".gemini/settings.json", `{"hooks":{"BeforeTool":[{"hooks":[{"command":"rune hook guard-bash -formato gemini"}]}]}}`)
+	write(".gemini/settings.json", geminiHooks)
 	if code := run("arquitecto", "-tarea", "x"); code != 3 || gotArgv[0] != "gemini" || gotArgv[3] != "--approval-mode" {
 		t.Fatalf("gemini: %d %v", code, gotArgv)
 	}
@@ -131,5 +131,63 @@ func TestExecAgent(t *testing.T) {
 	}
 	if _, err := execAgent(t.TempDir(), []string{"no-existe-este-agente"}, nil, io.Discard, io.Discard); err == nil {
 		t.Fatal("un agente que no está instalado")
+	}
+}
+
+const (
+	codexHooks = `{"hooks":{
+  "PreToolUse":[{"matcher":"^Bash$","hooks":[{"type":"command","command":"rune hook guard-bash -formato codex"}]},
+                {"matcher":"^apply_patch$","hooks":[{"type":"command","command":"rune hook guard-edit -formato codex"}]}],
+  "Stop":[{"hooks":[{"type":"command","command":"rune hook gate -formato codex"}]}]}}`
+	geminiHooks = `{"hooks":{
+  "BeforeTool":[{"hooks":[{"type":"command","command":"rune hook guard-bash -formato gemini"},{"type":"command","command":"E:\\bin\\rune.exe hook guard-edit -formato gemini"}]}],
+  "AfterAgent":[{"hooks":[{"type":"command","command":"/usr/local/bin/rune hook gate -formato gemini"}]}]}}`
+)
+
+func TestHooksInstalled(t *testing.T) {
+	cases := []struct {
+		name, agente, file, content, want string
+	}{
+		{"codex completo", "codex", ".codex/hooks.json", codexHooks, ""},
+		{"gemini completo, rune por su ruta", "gemini", ".gemini/settings.json", geminiHooks, ""},
+		{"claude trae los hooks con el plugin", "claude", "", "", ""},
+		{"sin archivo", "codex", "", "", "no se pudo leer"},
+		{"JSON inválido", "codex", ".codex/hooks.json", `{"hooks":`, "el JSON no es válido"},
+		{"solo guard-bash", "codex", ".codex/hooks.json", `{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"rune hook guard-bash -formato codex"}]}]}}`, "guard-edit en PreToolUse"},
+		{"sin gate", "gemini", ".gemini/settings.json", `{"hooks":{"BeforeTool":[{"hooks":[{"command":"rune hook guard-bash -formato gemini"},{"command":"rune hook guard-edit -formato gemini"}]}]}}`, "gate en AfterAgent"},
+		{"el texto en un comentario no cuenta", "codex", ".codex/hooks.json", `{"nota":"rune hook guard-bash -formato codex rune hook guard-edit -formato codex rune hook gate -formato codex"}`, "guard-bash en PreToolUse"},
+		{"un hook desactivado no cuenta", "codex", ".codex/hooks.json", strings.Replace(codexHooks, `"type":"command","command":"rune hook gate`, `"type":"command","enabled":false,"command":"rune hook gate`, 1), "gate en Stop"},
+		{"gate en el evento equivocado", "codex", ".codex/hooks.json", strings.Replace(codexHooks, `"Stop"`, `"SessionStart"`, 1), "gate en Stop"},
+		{"formato de otro agente", "gemini", ".gemini/settings.json", strings.ReplaceAll(geminiHooks, "-formato gemini", "-formato codex"), "gate en AfterAgent"},
+		{"otro comando con el mismo texto", "codex", ".codex/hooks.json", strings.Replace(codexHooks, "rune hook guard-edit -formato codex", "echo rune hook guard-edit -formato codex", 1), "guard-edit en PreToolUse"},
+		{"antigravity sin adaptador", "antigravity", "", "", "todavía no hay adaptador"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			if c.file != "" {
+				mustWriteTestFile(t, filepath.Join(root, filepath.FromSlash(c.file)), c.content)
+			}
+			err := hooksInstalled(root, c.agente)
+			if c.want == "" {
+				if err != nil {
+					t.Fatalf("no debía fallar: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("error %v, esperaba %q", err, c.want)
+			}
+		})
+	}
+}
+
+func mustWriteTestFile(t *testing.T, file, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
