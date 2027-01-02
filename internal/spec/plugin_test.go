@@ -99,6 +99,18 @@ func TestAgents(t *testing.T) {
 			if len(tools) == 0 {
 				t.Error("tools vacío: cada rol declara sus herramientas")
 			}
+			// El alcance que aplican los guardias fuera de Claude Code tiene
+			// que ser el mismo que la lista tools.
+			want := EditAll
+			switch {
+			case !slices.Contains(tools, "Write") && !slices.Contains(tools, "Edit"):
+				want = EditNone
+			case !slices.Contains(tools, "Edit"):
+				want = EditDocs
+			}
+			if got, ok := RoleEdits[role]; !ok || got != want {
+				t.Errorf("RoleEdits[%s] = %q, tools dice %q", role, got, want)
+			}
 			for _, bad := range forbidden[role] {
 				if slices.Contains(tools, bad) {
 					t.Errorf("el rol %s no debe tener la herramienta %s", role, bad)

@@ -60,7 +60,9 @@ Comandos:
                              registra costo, duración y turnos de una corrida del agente
   studio [carpeta]           abre Runeforge Studio en una ventana de aplicación (Edge o Chrome)
   ui [-addr 127.0.0.1:7777]  sirve Runeforge Studio para abrirlo en el navegador
-  hook <nombre>              ejecuta un hook de Claude Code (lee el JSON de stdin)
+  hook <nombre> [-formato f] ejecuta un hook con el JSON de stdin (claude, gemini o codex)
+  agente <etapa>             qué agente corre una etapa según project.yaml
+  run <etapa> -tarea "…"     corre una etapa con su agente, su rol y sus skills
 `
 
 func main() {
@@ -85,6 +87,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return doctor(args[1:], stdout, stderr)
 	case "validate":
 		return validate(args[1:], stdout, stderr)
+	case "agente":
+		return agenteCmd(args[1:], stdout, stderr)
+	case "run":
+		return agentRun(args[1:], stdout, stderr, execAgent)
 	case "story":
 		return story(args[1:], stdout, stderr)
 	case "cover":
@@ -112,11 +118,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "studio":
 		return studioCmd(args[1:], stdout, stderr)
 	case "hook":
-		if len(args) != 2 {
-			_, _ = fmt.Fprintf(stderr, "Uso: rune hook <%s>\n", strings.Join(spec.HookNames, "|"))
-			return 2
+		// rune hook <nombre> [-formato claude|gemini|codex]
+		switch {
+		case len(args) == 2:
+			return hook.Run(args[1], stdin, stderr, hook.DefaultEnv())
+		case len(args) == 4 && args[2] == "-formato":
+			return hook.RunFormat(args[1], args[3], stdin, stderr, hook.DefaultEnv())
 		}
-		return hook.Run(args[1], stdin, stderr, hook.DefaultEnv())
+		_, _ = fmt.Fprintf(stderr, "Uso: rune hook <%s> [-formato %s]\n", strings.Join(spec.HookNames, "|"), strings.Join(hook.Formats, "|"))
+		return 2
 	case "-h", "--help", "help":
 		_, _ = fmt.Fprint(stdout, usage)
 		return 0
@@ -136,6 +146,14 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	}
 
 	errs := spec.ValidateDir(*dir, *skills)
+	// Los avisos no hacen fallar la validación: dicen qué se puede mejorar.
+	if data, err := os.ReadFile(filepath.Join(*dir, "project.yaml")); err == nil {
+		if p, perrs := spec.ParseProject(data); len(perrs) == 0 {
+			for _, w := range p.AgentWarnings() {
+				_, _ = fmt.Fprintf(stdout, "Aviso: %s\n", w)
+			}
+		}
+	}
 	if len(errs) > 0 {
 		_, _ = fmt.Fprintf(stderr, "%d problema(s) en %s:\n", len(errs), *dir)
 		for _, err := range errs {

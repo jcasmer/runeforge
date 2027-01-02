@@ -170,7 +170,25 @@ Un pago no puede quedar asociado a dos líneas del extracto.
 
 En un proyecto que ya tenía el PRD aprobado antes de este paso, el dominio es opcional: `/rune:feature` te lo ofrece.
 
-### Incrementos
+### Agentes
+
+Cada etapa puede correr con un agente distinto: Claude Code, Codex, Antigravity o Gemini CLI. Sin configurar nada, todo corre con Claude Code.
+
+```yaml
+# .rune/project.yaml
+agente: claude                 # el de todo el proyecto
+agente_arquitecto: antigravity # cambia solo esa etapa
+agente_tech_lead: codex
+```
+
+- **Cambiarlo es editar esas líneas**, también con el proyecto empezado: aplica desde la siguiente etapa que corra. Lo recomendable es cambiar entre historias, no en medio de una. Las aprobaciones no cambian: guardan el hash del documento, no quién lo escribió.
+- **Las mismas barreras para todos.** `rune hook` entiende el formato de cada agente (`-formato gemini`, `-formato codex`) y aplica los mismos guardias: un push a `main`, un merge o una edición de `stories.json` se bloquean igual con cualquiera.
+- **`rune run <etapa>`** lanza el agente de esa etapa sin interacción, con su rol, sus skills y el rol en `RUNE_ROL` para los hooks, y deja en el registro qué agente la corrió. No lanza un agente que no tenga configurados los hooks de Runeforge (`guard-bash` y `guard-edit` antes de cada herramienta, `gate` al terminar): sin ellos correría sin barreras. Solo lo corre quien orquesta; un subagente no puede lanzar otro agente ni tocar la configuración de hooks.
+- **Avisos.** `rune validate` avisa si el tech lead y el desarrollador son el mismo agente: la revisión es más independiente con modelos distintos. `rune doctor` revisa que esté instalado el CLI de cada agente que declares.
+
+La instalación de los hooks y los comandos de cada agente llega en las siguientes entregas.
+
+## Incrementos
 
 Un requerimiento nuevo sobre un proyecto que ya tiene planeación no reescribe lo anterior: queda en su propia carpeta.
 
@@ -226,6 +244,8 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 | `rune approve <fuentes\|dominio\|prd\|arquitectura> [-feature nombre]` | Aprueba la versión actual del documento; con `-feature`, el PRD o la arquitectura de un incremento (solo una persona; dentro de Claude Code está bloqueado) |
 | `rune approval status <etapa> [-feature nombre]` | 0 aprobada, 1 falta, 3 venció porque el documento cambió |
 | `rune approval plan [-historia id\|-epica id\|-feature nombre]` | 0 si el plan sobre el que se implementa está aprobado, 1 con lo que falta |
+| `rune agente <etapa>` | Qué agente corre esa etapa según `project.yaml` |
+| `rune run <etapa> -tarea "…" [-historia id]` | Corre la etapa con su agente, su rol y sus skills; no lanza un agente sin los hooks de Runeforge |
 | `rune story add <archivo>` | Valida las historias nuevas del planificador y las agrega a `stories.json`, sin tocar las que ya existen |
 | `rune story decide <id> <decisión> -motivo "…"` | `otro-intento`, `replanear`, `descartar` o `reactivar` (solo una persona) |
 | `rune checkpoint <id> <nombre>` | Marca el commit actual como un punto al que se puede volver (`list` para verlos) |
