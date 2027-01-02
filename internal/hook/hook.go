@@ -10,6 +10,7 @@
 package hook
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -127,21 +128,39 @@ func DefaultEnv() Env {
 // Run ejecuta el hook name con el JSON de stdin de Claude Code y devuelve el
 // código de salida: 0 sigue, 2 bloquea, otro es un error que no bloquea.
 func Run(name string, stdin io.Reader, stderr io.Writer, env Env) int {
-	return RunFormat(name, FormatClaude, stdin, stderr, env)
+	return RunFormat(name, FormatClaude, stdin, io.Discard, stderr, env)
 }
 
 // RunFormat es Run para el JSON de otro agente. Gemini CLI y Codex también
-// bloquean con el código 2 y el motivo en stderr.
-func RunFormat(name, format string, stdin io.Reader, stderr io.Writer, env Env) int {
+// bloquean con el código 2 y el motivo en stderr. Antigravity lee la
+// decisión en stdout y deja pasar la herramienta si el hook falla, así que
+// con él se responde siempre con 0 y un JSON, y un error también bloquea.
+func RunFormat(name, format string, stdin io.Reader, stdout, stderr io.Writer, env Env) int {
+	d, err := evaluate(name, format, stdin, stderr, env)
+	if format == FormatAntigravity {
+		return answerAntigravity(name, d, err, stdout, stderr)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if d.Block {
+		_, _ = fmt.Fprintln(stderr, d.Reason)
+		return 2
+	}
+	return 0
+}
+
+// evaluate lee el evento y corre el hook. Un error es una entrada que no se
+// pudo leer o un hook que no existe.
+func evaluate(name, format string, stdin io.Reader, stderr io.Writer, env Env) (Decision, error) {
 	data, err := io.ReadAll(stdin)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "rune hook %s: %v\n", name, err)
-		return 1
+		return Decision{}, fmt.Errorf("rune hook %s: %v", name, err)
 	}
 	ev, err := parseEvent(format, data)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "rune hook %s: entrada inválida: %v\n", name, err)
-		return 1
+		return Decision{}, fmt.Errorf("rune hook %s: entrada inválida: %v", name, err)
 	}
 	in := ev.in
 	if in.AgentType == "" {
@@ -177,23 +196,50 @@ func RunFormat(name, format string, stdin io.Reader, stderr io.Writer, env Env) 
 				_, _ = fmt.Fprintf(stderr, "rune hook format: %v\n", err)
 			}
 		}
-		return 0
+		return allow(), nil
 	case "gate":
 		var p *spec.Project
 		root, p = findProject(in.Cwd)
 		d = Gate(root, p, in.StopHookActive, env.Shell)
 	default:
-		_, _ = fmt.Fprintf(stderr, "hook desconocido: %s (conocidos: %s)\n", name, strings.Join(spec.HookNames, ", "))
-		return 1
+		return Decision{}, fmt.Errorf("hook desconocido: %s (conocidos: %s)", name, strings.Join(spec.HookNames, ", "))
 	}
-
 	if d.Block && root != "" {
 		record(root, name, d.Reason, env)
 	}
-	if d.Block {
-		_, _ = fmt.Fprintln(stderr, d.Reason)
-		return 2
+	return d, nil
+}
+
+// answerAntigravity responde en el contrato de Antigravity: PreToolUse con
+// decision allow o deny, y Stop con decision continue para que el agente
+// siga trabajando. Un guardia que no pudo leer el evento bloquea: es la
+// única forma de que un error no deje pasar la herramienta.
+func answerAntigravity(name string, d Decision, err error, stdout, stderr io.Writer) int {
+	out := map[string]string{}
+	switch name {
+	case "gate":
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+		} else if d.Block {
+			out = map[string]string{"decision": "continue", "reason": d.Reason}
+		}
+	case "format":
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+		}
+	default:
+		switch {
+		case err != nil:
+			_, _ = fmt.Fprintln(stderr, err)
+			out = map[string]string{"decision": "deny", "reason": "Bloqueado por Runeforge: " + err.Error()}
+		case d.Block:
+			out = map[string]string{"decision": "deny", "reason": d.Reason}
+		default:
+			out = map[string]string{"decision": "allow"}
+		}
 	}
+	data, _ := json.Marshal(out)
+	_, _ = fmt.Fprintln(stdout, string(data))
 	return 0
 }
 

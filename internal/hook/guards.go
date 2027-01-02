@@ -118,8 +118,9 @@ func GuardBashAs(command string, protectedBranches []string, currentBranch strin
 	return allow()
 }
 
-func guardGit(args, protectedBranches []string, currentBranch string, noPush bool) Decision {
-	// Salta opciones globales como -C <dir> o -c clave=valor.
+// gitArgs salta las opciones globales de git (-C <dir>, -c clave=valor,
+// --git-dir=…) y devuelve el subcomando con sus argumentos.
+func gitArgs(args []string) []string {
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		if (args[0] == "-C" || args[0] == "-c") && len(args) > 1 {
 			args = args[2:]
@@ -127,6 +128,11 @@ func guardGit(args, protectedBranches []string, currentBranch string, noPush boo
 		}
 		args = args[1:]
 	}
+	return args
+}
+
+func guardGit(args, protectedBranches []string, currentBranch string, noPush bool) Decision {
+	args = gitArgs(args)
 	if len(args) == 0 || args[0] != "push" {
 		return allow()
 	}
@@ -239,8 +245,10 @@ func readOnlyShell(seg string, args []string, agentType string) Decision {
 		return allow()
 	case writers[args[0]]:
 		return msg
-	case args[0] == "git" && len(args) > 1 && gitWrites[args[1]]:
-		return msg
+	case args[0] == "git":
+		if sub := gitArgs(args[1:]); len(sub) > 0 && gitWrites[sub[0]] {
+			return msg
+		}
 	case args[0] == "sed" || args[0] == "perl":
 		for _, a := range args[1:] {
 			if strings.HasPrefix(a, "-i") {
@@ -365,7 +373,7 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 
 // HookConfigs son los archivos donde cada agente declara sus hooks. Un
 // subagente que los cambia se quita las barreras para la corrida siguiente.
-var HookConfigs = []string{".claude/settings.json", ".claude/settings.local.json", ".gemini/settings.json", ".codex/hooks.json"}
+var HookConfigs = []string{".claude/settings.json", ".claude/settings.local.json", ".gemini/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".gemini/config/hooks.json"}
 
 const hookConfigMsg = "Bloqueado por Runeforge: ningún subagente modifica la configuración de hooks de un agente; son sus barreras. Si hace falta un cambio, explícalo en tu resumen."
 

@@ -2,6 +2,8 @@ package hook
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,7 +112,7 @@ func TestRunFormats(t *testing.T) {
 			var stderr strings.Builder
 			env := base
 			env.Rol = tc.rol
-			code := RunFormat(tc.hook, tc.format, strings.NewReader(string(data)), &stderr, env)
+			code := RunFormat(tc.hook, tc.format, strings.NewReader(string(data)), io.Discard, &stderr, env)
 			if code != tc.wantCode || !strings.Contains(stderr.String(), tc.wantErr) {
 				t.Fatalf("código %d (esperado %d): %q", code, tc.wantCode, stderr.String())
 			}
@@ -123,12 +125,15 @@ func TestRunFormats(t *testing.T) {
 
 func TestRunFormatErrors(t *testing.T) {
 	var stderr strings.Builder
-	if code := RunFormat("guard-bash", "cursor", strings.NewReader("{}"), &stderr, Env{}); code != 1 || !strings.Contains(stderr.String(), "formato desconocido") {
+	if code := RunFormat("guard-bash", "cursor", strings.NewReader("{}"), io.Discard, &stderr, Env{}); code != 1 || !strings.Contains(stderr.String(), "formato desconocido") {
 		t.Fatalf("formato desconocido: %d %q", code, stderr.String())
 	}
 	for _, f := range Formats {
+		if f == FormatAntigravity {
+			continue // responde en stdout; lo revisa TestRunAntigravity
+		}
 		stderr.Reset()
-		if code := RunFormat("guard-bash", f, strings.NewReader("no es json"), &stderr, Env{}); code != 1 {
+		if code := RunFormat("guard-bash", f, strings.NewReader("no es json"), io.Discard, &stderr, Env{}); code != 1 {
 			t.Fatalf("%s: JSON inválido: %d", f, code)
 		}
 	}
@@ -143,4 +148,66 @@ func TestPatchEdits(t *testing.T) {
 	if abs("/p", "/x") != "/x" || abs("", "x") != filepath.Join(wd, "x") || abs("/p", "") != "" {
 		t.Fatal("abs")
 	}
+}
+
+// TestRunAntigravity revisa el contrato de Antigravity: siempre sale con 0,
+// la decisión va en stdout y un error también bloquea, porque Antigravity
+// deja pasar la herramienta cuando un hook falla.
+func TestRunAntigravity(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, ".rune", "project.yaml"), "test: go test ./...\nformat: gofmt -w {archivo}\nherramientas: [go]\npruebas: [\"*_test.go\"]\nramas_protegidas: [main]\n")
+	var formatted []string
+	base := Env{
+		CurrentBranch: func(string) string { return "main" },
+		Run:           func(_ string, argv []string) error { formatted = append(formatted, argv[len(argv)-1]); return nil },
+		Shell:         func(string, string) (string, error) { return "FAIL pago", errors.New("exit 1") },
+	}
+	tool := func(name string, args map[string]any) string {
+		data, _ := json.Marshal(map[string]any{"hookEventName": "PreToolUse", "cwd": root, "conversationId": "c1", "toolCall": map[string]any{"id": "t1", "name": name, "args": args}})
+		return string(data)
+	}
+	tests := []struct {
+		name, hook, rol, payload, want string
+	}{
+		{"push a main", "guard-bash", "", tool("run_command", map[string]any{"CommandLine": "git push origin main", "WaitMsBeforeAsync": 5000}), `"decision":"deny"`},
+		{"comando normal", "guard-bash", "", tool("run_command", map[string]any{"CommandLine": "go test ./..."}), `{"decision":"allow"}`},
+		{"escribir stories.json", "guard-edit", "", tool("write_file", map[string]any{"Path": filepath.Join(root, ".rune", "stories.json"), "Content": "{}"}), "stories.json"},
+		{"secreto en edit_file", "guard-edit", "desarrollador", tool("edit_file", map[string]any{"Path": "pago.go", "Target": "a", "Replacement": "key := \"AKIAABCDEFGHIJKLMNOP\""}), "secreto"},
+		{"nombre retirado", "guard-edit", "", tool("write_to_file", map[string]any{"TargetFile": filepath.Join(root, ".rune", "stories.json"), "CodeContent": "{}"}), "stories.json"},
+		{"secreto dentro de una lista", "guard-edit", "", tool("multi_replace_file_content", map[string]any{"TargetFile": "a.go", "ReplacementChunks": []any{map[string]any{"ReplacementContent": "AKIAABCDEFGHIJKLMNOP"}}}), "secreto"},
+		{"herramienta desconocida que escribe", "guard-edit", "tech-lead", tool("create_notebook", map[string]any{"Path": "x.ipynb"}), "no edita archivos"},
+		{"herramienta de escritura sin ruta", "guard-edit", "arquitecto", tool("write_memory", map[string]any{"Content": "x"}), "solo escribe sus documentos"},
+		{"el tech lead lee", "guard-edit", "tech-lead", tool("read_file", map[string]any{"Path": "pago.go"}), `{"decision":"allow"}`},
+		{"el tech lead escribe código", "guard-edit", "tech-lead", tool("write_file", map[string]any{"Path": "pago.go", "Content": "package pago"}), "no edita archivos"},
+		{"el desarrollador escribe código", "guard-edit", "desarrollador", tool("write_file", map[string]any{"Path": "pago.go", "Content": "package pago"}), `{"decision":"allow"}`},
+		{"JSON inválido bloquea", "guard-bash", "", "no es json", "entrada inválida"},
+		{"hook desconocido bloquea", "guard-todo", "", tool("run_command", map[string]any{"CommandLine": "ls"}), "hook desconocido"},
+		{"gate en rojo sigue trabajando", "gate", "", `{"hookEventName":"Stop","cwd":"` + jsonPath(root) + `","continuationActive":false}`, `"decision":"continue"`},
+		{"gate ya en continuación deja parar", "gate", "", `{"hookEventName":"Stop","cwd":"` + jsonPath(root) + `","continuationActive":true}`, `{}`},
+		{"format", "format", "", tool("write_file", map[string]any{"Path": "pago.go", "Content": "package pago"}), `{}`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr strings.Builder
+			env := base
+			env.Rol = tc.rol
+			code := RunFormat(tc.hook, FormatAntigravity, strings.NewReader(tc.payload), &stdout, &stderr, env)
+			if code != 0 || !strings.Contains(stdout.String(), tc.want) {
+				t.Fatalf("código %d, stdout %q, stderr %q; esperaba %q", code, stdout.String(), stderr.String(), tc.want)
+			}
+			var out map[string]string
+			if err := json.Unmarshal([]byte(stdout.String()), &out); err != nil {
+				t.Fatalf("stdout no es JSON: %q", stdout.String())
+			}
+		})
+	}
+	if len(formatted) != 1 || formatted[0] != filepath.Join(root, "pago.go") {
+		t.Fatalf("format: %v", formatted)
+	}
+}
+
+// jsonPath escapa una ruta para meterla en un JSON escrito a mano (Windows).
+func jsonPath(p string) string {
+	data, _ := json.Marshal(p)
+	return strings.Trim(string(data), `"`)
 }

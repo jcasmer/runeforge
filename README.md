@@ -182,11 +182,23 @@ agente_tech_lead: codex
 ```
 
 - **Cambiarlo es editar esas líneas**, también con el proyecto empezado: aplica desde la siguiente etapa que corra. Lo recomendable es cambiar entre historias, no en medio de una. Las aprobaciones no cambian: guardan el hash del documento, no quién lo escribió.
-- **Las mismas barreras para todos.** `rune hook` entiende el formato de cada agente (`-formato gemini`, `-formato codex`) y aplica los mismos guardias: un push a `main`, un merge o una edición de `stories.json` se bloquean igual con cualquiera.
+- **Las mismas barreras para todos.** `rune hook` entiende el formato de cada agente (`-formato antigravity`, `-formato gemini`, `-formato codex`) y aplica los mismos guardias: un push a `main`, un merge o una edición de `stories.json` se bloquean igual con cualquiera.
 - **`rune run <etapa>`** lanza el agente de esa etapa sin interacción, con su rol, sus skills y el rol en `RUNE_ROL` para los hooks, y deja en el registro qué agente la corrió. No lanza un agente que no tenga configurados los hooks de Runeforge (`guard-bash` y `guard-edit` antes de cada herramienta, `gate` al terminar): sin ellos correría sin barreras. Solo lo corre quien orquesta; un subagente no puede lanzar otro agente ni tocar la configuración de hooks.
 - **Avisos.** `rune validate` avisa si el tech lead y el desarrollador son el mismo agente: la revisión es más independiente con modelos distintos. `rune doctor` revisa que esté instalado el CLI de cada agente que declares.
 
-La instalación de los hooks y los comandos de cada agente llega en las siguientes entregas.
+#### Antigravity
+
+```bash
+rune init -agente antigravity   # escribe .agents/hooks.json con las tres barreras
+rune run arquitecto -tarea "Diseña la arquitectura del PRD aprobado"
+```
+
+- **Hooks:** `rune init -agente antigravity` crea `.agents/hooks.json` con el grupo `runeforge`: `guard-bash` y `guard-edit` en `PreToolUse`, `format` en `PostToolUse` y `gate` en `Stop`. Si el archivo ya existe no lo toca y avisa qué le falta.
+- **Bloquea aunque el hook falle.** Antigravity deja pasar una herramienta cuando su hook falla, tarda demasiado o responde algo que no entiende. Por eso `rune hook -formato antigravity` siempre termina bien y responde con la decisión: `deny` si el evento no se puede leer. `gate` tiene 30 minutos, porque corre las pruebas, el lint y la cobertura; si las pruebas de tu proyecto tardan más, sube ese `timeout`.
+- **Herramientas que revisa:** `run_command`, `write_file` y `edit_file`, los nombres retirados `write_to_file`, `replace_file_content` y `multi_replace_file_content`, y cualquier herramienta cuyo nombre indique que escribe. Esa se revisa como una edición en lugar de dejarla pasar.
+- **Cómo lo lanza `rune run`:** `agy -p … --mode accept-edits --no-server`, y el tech lead con `--mode plan`. Con `--no-server` la corrida usa su propio servidor, así los hooks heredan `RUNE_ROL`.
+
+Según la [documentación de hooks de Antigravity](https://antigravity.google/docs/hooks/), la CLI lee `.agents/hooks.json` del proyecto. La aplicación de escritorio además pide confiar en la carpeta. Los hooks de Gemini CLI y Codex todavía se configuran a mano.
 
 ## Incrementos
 
@@ -225,7 +237,7 @@ go install github.com/jcasmer/runeforge/cmd/rune@latest
 
 | Comando | Qué hace |
 | --- | --- |
-| `rune init [-github]` | Crea `.rune/project.yaml` y, con `-github`, los workflows y la plantilla de issue. No sobrescribe nada |
+| `rune init [-github] [-agente antigravity]` | Crea `.rune/project.yaml`; con `-github`, los workflows y la plantilla de issue; con `-agente`, los hooks de ese agente. No sobrescribe nada |
 | `rune doctor` | Comprueba que el proyecto sea un repo git, que `project.yaml` sea válido y que las herramientas estén instaladas |
 | `rune validate` | Valida épicas, historias y `project.yaml` |
 | `rune story mark <id> -pasa=true` | Registra el resultado de un intento; la única forma de cambiar `pasa` e `intentos` |
