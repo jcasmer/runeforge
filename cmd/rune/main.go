@@ -32,7 +32,7 @@ const usage = `Uso: rune <comando> [opciones]
 
 Comandos:
   version                    muestra la versión
-  init [-github]             crea .rune/project.yaml (y con -github, los workflows) si no existen
+  init [-github] [-agente a] crea .rune/project.yaml (con -github, los workflows; con -agente, los hooks de ese agente) si no existen
   doctor                     comprueba que el proyecto esté listo para el flujo
   validate                   valida épicas, historias y project.yaml de una carpeta .rune
   story mark <id> -pasa=...  registra el resultado de un intento de una historia
@@ -118,12 +118,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "studio":
 		return studioCmd(args[1:], stdout, stderr)
 	case "hook":
-		// rune hook <nombre> [-formato claude|gemini|codex]
+		// rune hook <nombre> [-formato claude|gemini|codex|antigravity]
 		switch {
 		case len(args) == 2:
 			return hook.Run(args[1], stdin, stderr, hook.DefaultEnv())
 		case len(args) == 4 && args[2] == "-formato":
-			return hook.RunFormat(args[1], args[3], stdin, stderr, hook.DefaultEnv())
+			return hook.RunFormat(args[1], args[3], stdin, stdout, stderr, hook.DefaultEnv())
 		}
 		_, _ = fmt.Fprintf(stderr, "Uso: rune hook <%s> [-formato %s]\n", strings.Join(spec.HookNames, "|"), strings.Join(hook.Formats, "|"))
 		return 2
@@ -170,6 +170,7 @@ func initCmd(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	root := fs.String("root", ".", "raíz del proyecto")
 	github := fs.Bool("github", false, "copia también los workflows y la plantilla de issue a .github")
+	agente := fs.String("agente", "", "escribe los hooks de Runeforge para ese agente (antigravity)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -182,6 +183,12 @@ func initCmd(args []string, stdout, stderr io.Writer) int {
 	if err := fuentes.EnsureIgnored(*root, filepath.Join(*root, ".rune")); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
+	}
+	if *agente != "" {
+		if err := initAgent(*root, *agente, stdout); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
 	}
 	if *github {
 		if err := copyGitHubTemplates(filepath.Join(*root, ".github"), stdout); err != nil {

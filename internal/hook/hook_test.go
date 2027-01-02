@@ -52,6 +52,14 @@ func TestRun(t *testing.T) {
 			"hook_event_name": "PreToolUse", "tool_name": "Write", "agent_type": "rune:desarrollador",
 			"tool_input": map[string]any{"file_path": filepath.Join(sub, "pago.go"), "content": "package pago"},
 		}, 0, ""},
+		{"edición sin ruta no bloquea por error", "guard-edit", map[string]any{
+			"hook_event_name": "PreToolUse", "tool_name": "Write",
+			"tool_input": map[string]any{"content": "package pago"},
+		}, 0, ""},
+		{"edición sin ruta con un secreto", "guard-edit", map[string]any{
+			"hook_event_name": "PreToolUse", "tool_name": "Write",
+			"tool_input": map[string]any{"content": "key := \"AKIAABCDEFGHIJKLMNOP\""},
+		}, 2, "secreto"},
 		{"format tras editar", "format", map[string]any{
 			"hook_event_name": "PostToolUse", "tool_name": "Edit",
 			"tool_input": map[string]any{"file_path": filepath.Join(sub, "pago.go")},

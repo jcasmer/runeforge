@@ -94,8 +94,14 @@ func TestAgenteAndRun(t *testing.T) {
 	if code := run("arquitecto", "-tarea", "x"); code != 3 || gotArgv[0] != "gemini" || gotArgv[3] != "--approval-mode" {
 		t.Fatalf("gemini: %d %v", code, gotArgv)
 	}
-	if code := run("tech-lead", "-tarea", "x"); code != 1 || !strings.Contains(errOut.String(), "todavía no hay adaptador para antigravity") {
-		t.Fatalf("antigravity: %d %q", code, errOut.String())
+	if code := run("tech-lead", "-tarea", "x"); code != 1 || !strings.Contains(errOut.String(), "faltan los hooks de Runeforge para antigravity en .agents/hooks.json") {
+		t.Fatalf("antigravity sin hooks: %d %q", code, errOut.String())
+	}
+	if err := initAgent(root, "antigravity", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if code := run("tech-lead", "-tarea", "x", "-historia", "EP-01-H1"); code != 3 || strings.Join(gotArgv[3:], " ") != "--mode plan --no-server" || gotArgv[0] != "agy" {
+		t.Fatalf("antigravity: %d %v %q", code, gotArgv, errOut.String())
 	}
 
 	for _, args := range [][]string{
@@ -158,9 +164,36 @@ func TestHooksInstalled(t *testing.T) {
 		{"el texto en un comentario no cuenta", "codex", ".codex/hooks.json", `{"nota":"rune hook guard-bash -formato codex rune hook guard-edit -formato codex rune hook gate -formato codex"}`, "guard-bash en PreToolUse"},
 		{"un hook desactivado no cuenta", "codex", ".codex/hooks.json", strings.Replace(codexHooks, `"type":"command","command":"rune hook gate`, `"type":"command","enabled":false,"command":"rune hook gate`, 1), "gate en Stop"},
 		{"gate en el evento equivocado", "codex", ".codex/hooks.json", strings.Replace(codexHooks, `"Stop"`, `"SessionStart"`, 1), "gate en Stop"},
-		{"formato de otro agente", "gemini", ".gemini/settings.json", strings.ReplaceAll(geminiHooks, "-formato gemini", "-formato codex"), "gate en AfterAgent"},
+		{"formato de otro agente", "gemini", ".gemini/settings.json", strings.ReplaceAll(geminiHooks, "-formato gemini", "-formato codex"), "guard-bash en BeforeTool"},
 		{"otro comando con el mismo texto", "codex", ".codex/hooks.json", strings.Replace(codexHooks, "rune hook guard-edit -formato codex", "echo rune hook guard-edit -formato codex", 1), "guard-edit en PreToolUse"},
-		{"antigravity sin adaptador", "antigravity", "", "", "todavía no hay adaptador"},
+		{"agente sin adaptador", "cursor", "", "", "todavía no hay adaptador"},
+		{"matcher que no alcanza a apply_patch", "codex", ".codex/hooks.json", strings.Replace(codexHooks, "^apply_patch$", "^Bash$", 1), "guard-edit en PreToolUse para apply_patch"},
+		{"matcher que no alcanza a replace", "gemini", ".gemini/settings.json", `{"hooks":{
+  "BeforeTool":[{"matcher":"run_shell_command","hooks":[{"command":"rune hook guard-bash -formato gemini"}]},
+                {"matcher":"^write_file$","hooks":[{"command":"rune hook guard-edit -formato gemini"}]}],
+  "AfterAgent":[{"hooks":[{"command":"rune hook gate -formato gemini"}]}]}}`, "guard-edit en BeforeTool para replace"},
+		{"matcher inválido no cuenta", "codex", ".codex/hooks.json", strings.Replace(codexHooks, "^Bash$", "(", 1), "guard-bash en PreToolUse para Bash"},
+		{"matcher sin anclar no cuenta como cubierto", "antigravity", ".agents/hooks.json", strings.Replace(antigravityHooks, `"matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "rune hook guard-bash`, `"matcher": "command",
+        "hooks": [
+          { "type": "command", "command": "rune hook guard-bash`, 1), "guard-bash en PreToolUse para run_command"},
+		{"antigravity de rune init", "antigravity", ".agents/hooks.json", antigravityHooks, ""},
+		{"antigravity con otro grupo y matcher por herramienta", "antigravity", ".agents/hooks.json", `{
+  "otro": {"Stop": [{"type": "command", "command": "echo fin"}]},
+  "rf": {
+    "PreToolUse": [
+      {"matcher": "^run_command$", "hooks": [{"type": "command", "command": "rune hook guard-bash -formato antigravity"}]},
+      {"matcher": "^(write_file|edit_file)$", "hooks": [{"type": "command", "command": "rune hook guard-edit -formato antigravity"}]}
+    ],
+    "Stop": [{"type": "command", "command": "rune hook gate -formato antigravity", "timeout": 600}]
+  }
+}`, ""},
+		{"antigravity con el grupo apagado", "antigravity", ".agents/hooks.json", strings.Replace(antigravityHooks, `"enabled": true`, `"enabled": false`, 1), "guard-bash en PreToolUse"},
+		{"antigravity con gate en un grupo", "antigravity", ".agents/hooks.json", strings.Replace(antigravityHooks, `"Stop": [
+      { "type": "command", "command": "rune hook gate -formato antigravity", "timeout": 1800 }
+    ]`, `"Stop": [{"matcher": "*", "hooks": [{ "type": "command", "command": "rune hook gate -formato antigravity" }]}]`, 1), ""},
+		{"antigravity sin gate", "antigravity", ".agents/hooks.json", strings.Replace(antigravityHooks, "rune hook gate -formato antigravity", "echo gate", 1), "gate en Stop"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -211,7 +244,46 @@ func TestAgentCommand(t *testing.T) {
 			t.Errorf("%s %s: %v %v", c.agente, c.etapa, argv, err)
 		}
 	}
-	if _, err := agentCommand("antigravity", "qa", "P"); err == nil {
-		t.Error("antigravity todavía no tiene adaptador")
+	for etapa, want := range map[string]string{
+		"tech-lead":     "agy -p P --mode plan --no-server",
+		"desarrollador": "agy -p P --mode accept-edits --no-server",
+	} {
+		if argv, err := agentCommand("antigravity", etapa, "P"); err != nil || strings.Join(argv, " ") != want {
+			t.Errorf("antigravity %s: %v %v", etapa, argv, err)
+		}
+	}
+	if _, err := agentCommand("cursor", "qa", "P"); err == nil {
+		t.Error("cursor no tiene adaptador")
+	}
+}
+
+func TestInitAgent(t *testing.T) {
+	root := t.TempDir()
+	var out strings.Builder
+	if err := initAgent(root, "antigravity", &out); err != nil || !strings.Contains(out.String(), "creado") {
+		t.Fatalf("crear: %v %q", err, out.String())
+	}
+	if err := hooksInstalled(root, "antigravity"); err != nil {
+		t.Fatalf("lo que escribe init tiene que pasar la comprobación de rune run: %v", err)
+	}
+	// Un archivo que ya existe no se toca, y se avisa lo que le falta.
+	file := filepath.Join(root, ".agents", "hooks.json")
+	mustWriteTestFile(t, file, `{"mio": {"Stop": [{"type": "command", "command": "echo fin"}]}}`)
+	out.Reset()
+	if err := initAgent(root, "antigravity", &out); err != nil || !strings.Contains(out.String(), "ya existe") || !strings.Contains(out.String(), "Aviso: faltan los hooks") {
+		t.Fatalf("existente: %v %q", err, out.String())
+	}
+	if data, _ := os.ReadFile(file); !strings.Contains(string(data), "mio") || strings.Contains(string(data), "runeforge") {
+		t.Fatalf("no debía tocar el archivo: %s", data)
+	}
+	out.Reset()
+	if err := initAgent(root, "claude", &out); err != nil || !strings.Contains(out.String(), "plugin") {
+		t.Fatalf("claude: %v %q", err, out.String())
+	}
+	if err := initAgent(root, "codex", &out); err == nil || !strings.Contains(err.Error(), "todavía no escribe") {
+		t.Fatalf("codex: %v", err)
+	}
+	if err := initAgent(root, "cursor", &out); err == nil || !strings.Contains(err.Error(), "agente desconocido") {
+		t.Fatalf("cursor: %v", err)
 	}
 }

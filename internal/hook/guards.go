@@ -118,15 +118,55 @@ func GuardBashAs(command string, protectedBranches []string, currentBranch strin
 	return allow()
 }
 
-func guardGit(args, protectedBranches []string, currentBranch string, noPush bool) Decision {
-	// Salta opciones globales como -C <dir> o -c clave=valor.
+// gitValueOptions son las opciones globales de git que llevan su valor en
+// el argumento siguiente.
+var gitValueOptions = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true, "--super-prefix": true, "--config-env": true, "--exec-path": true, "--list-cmds": true}
+
+// gitArgs salta las opciones globales de git (-C <dir>, -c clave=valor,
+// --work-tree <dir>, --git-dir=…) y devuelve el subcomando con sus
+// argumentos.
+func gitArgs(args []string) []string {
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-		if (args[0] == "-C" || args[0] == "-c") && len(args) > 1 {
+		if gitValueOptions[args[0]] && len(args) > 1 {
 			args = args[2:]
 			continue
 		}
 		args = args[1:]
 	}
+	return args
+}
+
+// gitReads son los subcomandos de git que solo leen. Un rol sin Edit solo
+// corre estos: una lista de lo permitido no depende de conocer cada forma de
+// escribir.
+var gitReads = map[string]bool{"status": true, "diff": true, "log": true, "show": true, "blame": true, "grep": true, "ls-files": true, "ls-tree": true, "rev-parse": true, "rev-list": true, "describe": true, "shortlog": true, "cat-file": true, "show-ref": true, "merge-base": true, "name-rev": true, "diff-tree": true, "diff-index": true, "diff-files": true, "for-each-ref": true, "count-objects": true, "check-ignore": true, "version": true, "help": true, "branch": true}
+
+// gitBranchList son los argumentos con los que git branch solo lista.
+var gitBranchList = map[string]bool{"--show-current": true, "-a": true, "--all": true, "-r": true, "--remotes": true, "-l": true, "--list": true, "-v": true, "-vv": true, "--no-color": true}
+
+// gitReadOnly dice si el comando git solo lee.
+func gitReadOnly(args []string) bool {
+	sub := gitArgs(args)
+	if len(sub) == 0 {
+		return true // git --version
+	}
+	if !gitReads[sub[0]] {
+		return false
+	}
+	for _, a := range sub[1:] {
+		// git diff --output=archivo y git log --output escriben un archivo.
+		if strings.HasPrefix(a, "--output") {
+			return false
+		}
+		if sub[0] == "branch" && !gitBranchList[a] {
+			return false
+		}
+	}
+	return true
+}
+
+func guardGit(args, protectedBranches []string, currentBranch string, noPush bool) Decision {
+	args = gitArgs(args)
 	if len(args) == 0 || args[0] != "push" {
 		return allow()
 	}
@@ -215,10 +255,6 @@ func redirectTargets(seg string) []string {
 	return targets
 }
 
-// gitWrites son los subcomandos de git que cambian el árbol de trabajo, el
-// índice o la historia.
-var gitWrites = map[string]bool{"add": true, "commit": true, "checkout": true, "switch": true, "reset": true, "restore": true, "apply": true, "am": true, "stash": true, "merge": true, "rebase": true, "cherry-pick": true, "revert": true, "clean": true, "mv": true, "rm": true, "pull": true, "push": true}
-
 // readOnlyShell bloquea que un rol sin Edit (el tech lead, y los roles de
 // documentos, que no tienen Bash con Claude Code) escriba desde la terminal.
 // Con Gemini CLI o Codex el rol tiene terminal aunque su lista tools no la
@@ -239,8 +275,10 @@ func readOnlyShell(seg string, args []string, agentType string) Decision {
 		return allow()
 	case writers[args[0]]:
 		return msg
-	case args[0] == "git" && len(args) > 1 && gitWrites[args[1]]:
-		return msg
+	case args[0] == "git":
+		if !gitReadOnly(args[1:]) {
+			return msg
+		}
 	case args[0] == "sed" || args[0] == "perl":
 		for _, a := range args[1:] {
 			if strings.HasPrefix(a, "-i") {
@@ -365,7 +403,7 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 
 // HookConfigs son los archivos donde cada agente declara sus hooks. Un
 // subagente que los cambia se quita las barreras para la corrida siguiente.
-var HookConfigs = []string{".claude/settings.json", ".claude/settings.local.json", ".gemini/settings.json", ".codex/hooks.json"}
+var HookConfigs = []string{".claude/settings.json", ".claude/settings.local.json", ".gemini/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".gemini/config/hooks.json"}
 
 const hookConfigMsg = "Bloqueado por Runeforge: ningún subagente modifica la configuración de hooks de un agente; son sus barreras. Si hace falta un cambio, explícalo en tu resumen."
 

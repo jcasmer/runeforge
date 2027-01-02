@@ -10,7 +10,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"sort"
+	"regexp"
 	"strings"
 
 	"github.com/jcasmer/runeforge/internal/runlog"
@@ -105,33 +105,204 @@ func agentCommand(agente, etapa, prompt string) ([]string, error) {
 			return []string{"codex", "exec", "--sandbox", "read-only", prompt}, nil
 		}
 		return []string{"codex", "exec", "--full-auto", prompt}, nil
+	case "antigravity":
+		// --no-server usa un servidor propio de esta corrida: los hooks
+		// nacen de este proceso y heredan RUNE_ROL. Con el servidor
+		// compartido podrían correr sin el rol.
+		mode := "accept-edits"
+		if scope == spec.EditNone {
+			mode = "plan"
+		}
+		return []string{"agy", "-p", prompt, "--mode", mode, "--no-server"}, nil
 	}
 	return nil, fmt.Errorf("todavía no hay adaptador para %s", agente)
 }
 
-// hookSetup es dónde declara sus hooks cada agente y en qué eventos tiene
-// que estar cada barrera de Runeforge.
+// antigravityHooks es el .agents/hooks.json que escribe rune init -agente
+// antigravity. Con Antigravity un hook que no termina a tiempo deja pasar la
+// herramienta: gate corre las pruebas, el lint y la cobertura, y tiene más
+// tiempo que los guardias.
+const antigravityHooks = `{
+  "runeforge": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "rune hook guard-bash -formato antigravity", "timeout": 30 },
+          { "type": "command", "command": "rune hook guard-edit -formato antigravity", "timeout": 30 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "rune hook format -formato antigravity", "timeout": 120 }
+        ]
+      }
+    ],
+    "Stop": [
+      { "type": "command", "command": "rune hook gate -formato antigravity", "timeout": 1800 }
+    ]
+  }
+}
+`
+
+// agentHookFiles son los archivos de hooks que rune init sabe escribir, por
+// agente.
+var agentHookFiles = map[string]string{"antigravity": antigravityHooks}
+
+// initAgent escribe los hooks de Runeforge para el agente. Si el archivo ya
+// existe no lo toca, y avisa si le faltan barreras.
+func initAgent(root, agente string, stdout io.Writer) error {
+	if agente == "claude" {
+		_, _ = fmt.Fprintln(stdout, "claude: los hooks vienen con el plugin de Runeforge (claude plugin install rune@runeforge).")
+		return nil
+	}
+	content, ok := agentHookFiles[agente]
+	if !ok {
+		if !spec.ValidAgente(agente) {
+			return fmt.Errorf("agente desconocido %q (conocidos: %s)", agente, strings.Join(spec.Agentes, ", "))
+		}
+		return fmt.Errorf("rune init todavía no escribe los hooks de %s; configúralos a mano (ver el README)", agente)
+	}
+	file := filepath.Join(root, filepath.FromSlash(hookSetups[agente].file))
+	if err := writeIfMissing(file, []byte(content), stdout); err != nil {
+		return err
+	}
+	if err := hooksInstalled(root, agente); err != nil {
+		_, _ = fmt.Fprintf(stdout, "Aviso: %v. Agrega el grupo runeforge de rune init a ese archivo.\n", err)
+	}
+	return nil
+}
+
+// barrier es un hook de Runeforge que tiene que estar en un evento y cubrir
+// ciertas herramientas del agente (las que escriben o corren comandos).
+type barrier struct {
+	event, hook string
+	tools       []string
+}
+
+// hookSetup es dónde declara sus hooks cada agente y qué barreras exige
+// rune run. Antigravity agrupa los hooks por nombre en el primer nivel.
 type hookSetup struct {
 	file     string
-	required map[string][]string // evento → hooks
+	grouped  bool
+	barriers []barrier
 }
 
 var hookSetups = map[string]hookSetup{
-	"gemini": {file: ".gemini/settings.json", required: map[string][]string{
-		"BeforeTool": {"guard-bash", "guard-edit"},
-		"AfterAgent": {"gate"},
+	"gemini": {file: ".gemini/settings.json", barriers: []barrier{
+		{"BeforeTool", "guard-bash", []string{"run_shell_command"}},
+		{"BeforeTool", "guard-edit", []string{"write_file", "replace"}},
+		{"AfterAgent", "gate", nil},
 	}},
-	"codex": {file: ".codex/hooks.json", required: map[string][]string{
-		"PreToolUse": {"guard-bash", "guard-edit"},
-		"Stop":       {"gate"},
+	"codex": {file: ".codex/hooks.json", barriers: []barrier{
+		{"PreToolUse", "guard-bash", []string{"Bash"}},
+		{"PreToolUse", "guard-edit", []string{"apply_patch"}},
+		{"Stop", "gate", nil},
 	}},
+	"antigravity": {file: ".agents/hooks.json", grouped: true, barriers: []barrier{
+		{"PreToolUse", "guard-bash", []string{"run_command"}},
+		{"PreToolUse", "guard-edit", []string{"write_file", "edit_file"}},
+		{"Stop", "gate", nil},
+	}},
+}
+
+// handler es un hook declarado: su evento, el matcher de su grupo y su
+// comando.
+type handler struct {
+	event, matcher, command string
+}
+
+// rawHandler es un hook en el JSON, suelto o dentro de un grupo con matcher.
+type rawHandler struct {
+	Type     string       `json:"type"`
+	Command  string       `json:"command"`
+	Enabled  *bool        `json:"enabled"`
+	Disabled bool         `json:"disabled"`
+	Matcher  string       `json:"matcher"`
+	Hooks    []rawHandler `json:"hooks"`
+}
+
+func (h rawHandler) off() bool {
+	return h.Disabled || (h.Enabled != nil && !*h.Enabled)
+}
+
+// handlers aplana un mapa evento → lista. Un elemento con hooks es un grupo
+// con matcher; uno con command es un hook suelto (Stop en Antigravity).
+func handlers(events map[string]json.RawMessage) []handler {
+	var out []handler
+	for ev, raw := range events {
+		var list []rawHandler
+		if json.Unmarshal(raw, &list) != nil {
+			continue
+		}
+		for _, item := range list {
+			if item.off() {
+				continue
+			}
+			inner := item.Hooks
+			matcher := item.Matcher
+			if len(inner) == 0 {
+				inner, matcher = []rawHandler{item}, ""
+			}
+			for _, h := range inner {
+				if h.off() || (h.Type != "" && h.Type != "command") {
+					continue
+				}
+				out = append(out, handler{event: ev, matcher: matcher, command: h.Command})
+			}
+		}
+	}
+	return out
+}
+
+// parseHooks lee el archivo de hooks de un agente.
+func parseHooks(data []byte, grouped bool) ([]handler, error) {
+	if !grouped {
+		var cfg struct {
+			Hooks map[string]json.RawMessage `json:"hooks"`
+		}
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			return nil, err
+		}
+		return handlers(cfg.Hooks), nil
+	}
+	// Antigravity: {"nombre": {"enabled": true, "PreToolUse": [...], ...}}
+	var groups map[string]map[string]json.RawMessage
+	if err := json.Unmarshal(data, &groups); err != nil {
+		return nil, err
+	}
+	var out []handler
+	for _, g := range groups {
+		if raw, ok := g["enabled"]; ok && string(raw) == "false" {
+			continue
+		}
+		delete(g, "enabled")
+		out = append(out, handlers(g)...)
+	}
+	return out, nil
+}
+
+// covers dice si un matcher alcanza a la herramienta. Sin matcher, o con *,
+// alcanza a todas; si no, es una expresión regular sobre el nombre. Se lee
+// anclada al nombre completo: si el agente no la ancla, rune run rechaza una
+// configuración que sí protegía, pero nunca acepta una que no protege.
+func covers(matcher, tool string) bool {
+	if matcher == "" || matcher == "*" {
+		return true
+	}
+	re, err := regexp.Compile("^(?:" + matcher + ")$")
+	return err == nil && re.MatchString(tool)
 }
 
 // hooksInstalled dice si los hooks de Runeforge están configurados para el
 // agente en el proyecto. rune run no lanza un agente sin sus barreras: sin
 // hooks, un agente que edita sin pedir permiso no tendría ningún control.
-// Lee el JSON: cada barrera tiene que ser un hook de tipo command en su
-// evento, no un texto en cualquier parte del archivo.
+// Lee el JSON: cada barrera tiene que ser un hook activo de tipo command en
+// su evento, con un matcher que alcance a las herramientas que revisa.
 func hooksInstalled(root, agente string) error {
 	if agente == "claude" {
 		// Los hooks vienen con el plugin de Claude Code.
@@ -148,39 +319,29 @@ func hooksInstalled(root, agente string) error {
 	if err != nil {
 		return missing("no se pudo leer")
 	}
-	var cfg struct {
-		Hooks map[string][]struct {
-			Hooks []struct {
-				Type     string `json:"type"`
-				Command  string `json:"command"`
-				Enabled  *bool  `json:"enabled"`
-				Disabled bool   `json:"disabled"`
-			} `json:"hooks"`
-		} `json:"hooks"`
-	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	hs, err := parseHooks(data, setup.grouped)
+	if err != nil {
 		return missing("el JSON no es válido")
 	}
-	events := make([]string, 0, len(setup.required))
-	for ev := range setup.required {
-		events = append(events, ev)
-	}
-	sort.Strings(events)
-	for _, ev := range events {
-		found := map[string]bool{}
-		for _, group := range cfg.Hooks[ev] {
-			for _, h := range group.Hooks {
-				if (h.Type != "" && h.Type != "command") || h.Disabled || (h.Enabled != nil && !*h.Enabled) {
-					continue
-				}
-				if name, ok := runeHook(h.Command, agente); ok {
-					found[name] = true
+	for _, b := range setup.barriers {
+		tools := b.tools
+		if len(tools) == 0 {
+			tools = []string{""}
+		}
+		for _, tool := range tools {
+			found := false
+			for _, h := range hs {
+				if name, ok := runeHook(h.command, agente); ok && name == b.hook && h.event == b.event && covers(h.matcher, tool) {
+					found = true
+					break
 				}
 			}
-		}
-		for _, name := range setup.required[ev] {
-			if !found[name] {
-				return missing(fmt.Sprintf("%s en %s", name, ev))
+			if !found {
+				what := fmt.Sprintf("%s en %s", b.hook, b.event)
+				if tool != "" {
+					what += " para " + tool
+				}
+				return missing(what)
 			}
 		}
 	}
