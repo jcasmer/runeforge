@@ -173,6 +173,11 @@ func TestHooksInstalled(t *testing.T) {
                 {"matcher":"^write_file$","hooks":[{"command":"rune hook guard-edit -formato gemini"}]}],
   "AfterAgent":[{"hooks":[{"command":"rune hook gate -formato gemini"}]}]}}`, "guard-edit en BeforeTool para replace"},
 		{"matcher inválido no cuenta", "codex", ".codex/hooks.json", strings.Replace(codexHooks, "^Bash$", "(", 1), "guard-bash en PreToolUse para Bash"},
+		{"matcher sin anclar no cuenta como cubierto", "antigravity", ".agents/hooks.json", strings.Replace(antigravityHooks, `"matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "rune hook guard-bash`, `"matcher": "command",
+        "hooks": [
+          { "type": "command", "command": "rune hook guard-bash`, 1), "guard-bash en PreToolUse para run_command"},
 		{"antigravity de rune init", "antigravity", ".agents/hooks.json", antigravityHooks, ""},
 		{"antigravity con otro grupo y matcher por herramienta", "antigravity", ".agents/hooks.json", `{
   "otro": {"Stop": [{"type": "command", "command": "echo fin"}]},

@@ -134,7 +134,28 @@ type agyEvent struct {
 var agyEdits = map[string]bool{"write_file": true, "edit_file": true, "write_to_file": true, "replace_file_content": true, "multi_replace_file_content": true}
 
 // agyReads son las herramientas que solo leen.
-var agyReads = map[string]bool{"read_file": true, "view_file": true, "list_dir": true, "list_directory": true, "grep_search": true, "find_by_name": true, "codebase_search": true, "view_file_outline": true, "view_code_item": true, "read_url_content": true, "search_web": true}
+var agyReads = map[string]bool{"read_file": true, "view_file": true, "list_dir": true, "list_directory": true, "grep_search": true, "find_by_name": true, "codebase_search": true, "view_file_outline": true, "view_code_item": true, "read_url_content": true, "search_web": true, "command_status": true, "read_terminal": true}
+
+// agyShellWords reconocen una herramienta de terminal que no es
+// run_command (send_command_input, por ejemplo): su texto se revisa como un
+// comando.
+var agyShellWords = []string{"command", "shell", "terminal"}
+
+func isAgyShell(name string) bool {
+	if name == "run_command" {
+		return true
+	}
+	if agyReads[name] {
+		return false
+	}
+	lower := strings.ToLower(name)
+	for _, w := range agyShellWords {
+		if strings.Contains(lower, w) {
+			return true
+		}
+	}
+	return false
+}
 
 // agyWriteWords reconocen una herramienta de escritura que no está en la
 // lista: es más seguro revisarla como edición que dejarla pasar.
@@ -167,8 +188,13 @@ func parseAntigravity(data []byte) (event, error) {
 	}
 	ev := event{in: Input{HookEventName: a.HookEventName, ToolName: a.ToolCall.Name, Cwd: a.Cwd, StopHookActive: a.ContinuationActive}}
 	args := a.ToolCall.Args
-	if a.ToolCall.Name == "run_command" {
-		ev.in.ToolInput.Command, _ = args["CommandLine"].(string)
+	if isAgyShell(a.ToolCall.Name) {
+		for _, k := range []string{"CommandLine", "Input", "Command", "command", "input"} {
+			if v, ok := args[k].(string); ok && v != "" {
+				ev.in.ToolInput.Command = v
+				break
+			}
+		}
 		return ev, nil
 	}
 	if !isAgyEdit(a.ToolCall.Name) {

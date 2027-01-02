@@ -170,6 +170,9 @@ func TestRunAntigravity(t *testing.T) {
 		name, hook, rol, payload, want string
 	}{
 		{"push a main", "guard-bash", "", tool("run_command", map[string]any{"CommandLine": "git push origin main", "WaitMsBeforeAsync": 5000}), `"decision":"deny"`},
+		{"otra herramienta de terminal", "guard-bash", "", tool("send_command_input", map[string]any{"CommandId": "c1", "Input": "git push origin main"}), `"decision":"deny"`},
+		{"el tech lead escribe por otra terminal", "guard-bash", "tech-lead", tool("terminal_write", map[string]any{"Command": "rm -rf internal"}), "no modifica archivos desde la terminal"},
+		{"estado de un comando", "guard-bash", "tech-lead", tool("command_status", map[string]any{"CommandId": "c1"}), `{"decision":"allow"}`},
 		{"comando normal", "guard-bash", "", tool("run_command", map[string]any{"CommandLine": "go test ./..."}), `{"decision":"allow"}`},
 		{"escribir stories.json", "guard-edit", "", tool("write_file", map[string]any{"Path": filepath.Join(root, ".rune", "stories.json"), "Content": "{}"}), "stories.json"},
 		{"secreto en edit_file", "guard-edit", "desarrollador", tool("edit_file", map[string]any{"Path": "pago.go", "Target": "a", "Replacement": "key := \"AKIAABCDEFGHIJKLMNOP\""}), "secreto"},

@@ -287,12 +287,14 @@ func parseHooks(data []byte, grouped bool) ([]handler, error) {
 }
 
 // covers dice si un matcher alcanza a la herramienta. Sin matcher, o con *,
-// alcanza a todas; si no, es una expresión regular sobre el nombre.
+// alcanza a todas; si no, es una expresión regular sobre el nombre. Se lee
+// anclada al nombre completo: si el agente no la ancla, rune run rechaza una
+// configuración que sí protegía, pero nunca acepta una que no protege.
 func covers(matcher, tool string) bool {
 	if matcher == "" || matcher == "*" {
 		return true
 	}
-	re, err := regexp.Compile(matcher)
+	re, err := regexp.Compile("^(?:" + matcher + ")$")
 	return err == nil && re.MatchString(tool)
 }
 
