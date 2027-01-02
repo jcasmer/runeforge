@@ -107,6 +107,9 @@ func TestGuardEdit(t *testing.T) {
 		{"el tech lead escribe en .rune", "/repo/.rune/reviews/r.md", "/repo", "tech-lead", p, "no edita archivos"},
 		{"el analista escribe el contexto", "/repo/.rune/context.md", "/repo", "rune:analista", p, ""},
 		{"el planificador escribe una épica", `E:\app\.rune\epics\EP-02.md`, "", "planificador", nil, ""},
+		{"el arquitecto sale de .rune con ..", "/repo/.rune/../cmd/x.go", "/repo", "arquitecto", p, "solo escribe sus documentos en .rune/"},
+		{"ruta relativa que sale de .rune", ".rune/../../src/x.go", "", "rune:analista", nil, "solo escribe sus documentos en .rune/"},
+		{"stories.json con ..", "/repo/src/../.rune/stories.json", "/repo", "", nil, "stories.json"},
 		{"el ba escribe código", "/repo/cmd/main.go", "/repo", "rune:ba", p, "solo escribe sus documentos en .rune/"},
 		{"QA escribe una prueba", "/repo/pago_test.go", "/repo", "rune:qa", p, ""},
 		{"ruta relativa a stories.json", ".rune/stories.json", "", "", nil, "stories.json"},
@@ -224,6 +227,7 @@ func TestGuardBashDeveloperConfig(t *testing.T) {
 		name, cmd, agent, block string
 	}{
 		{"el tech lead guarda el diff en el repo", "git diff > diff.txt", "tech-lead", "no modifica archivos desde la terminal"},
+		{"el tech lead sale de /tmp con ..", "git diff > /tmp/../repo/diff.txt", "tech-lead", "no modifica archivos desde la terminal"},
 		{"el tech lead usa /tmp", "git diff > /tmp/diff.txt 2>/dev/null", "rune:tech-lead", ""},
 		{"el tech lead corre las pruebas", "go test ./... 2>&1 | tail -20", "tech-lead", ""},
 		{"el tech lead cambia de rama", "git checkout main", "tech-lead", "no modifica archivos desde la terminal"},

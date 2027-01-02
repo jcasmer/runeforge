@@ -222,11 +222,14 @@ var gitWrites = map[string]bool{"add": true, "commit": true, "checkout": true, "
 // readOnlyShell bloquea que un rol sin Edit (el tech lead, y los roles de
 // documentos, que no tienen Bash con Claude Code) escriba desde la terminal.
 // Con Gemini CLI o Codex el rol tiene terminal aunque su lista tools no la
-// tenga. Puede leer, correr rune y escribir en /tmp o /dev/null.
+// tenga. Puede leer y escribir en /tmp o /dev/null. Los comandos de rune
+// pasan: los que no debe correr los bloquean las reglas de rune de arriba, y
+// lo que rune escribe lo valida rune. Como el resto de guard-bash, no ve las
+// escrituras de un script (python -c, node -e): ese límite está en AGENTS.md.
 func readOnlyShell(seg string, args []string, agentType string) Decision {
 	msg := blockf("Bloqueado por Runeforge: el rol %s no modifica archivos desde la terminal. %s", roleLabel(agentType), roleHint(agentType))
 	for _, target := range redirectTargets(seg) {
-		t := slash(strings.Trim(target, `"'`))
+		t := path.Clean(slash(strings.Trim(target, `"'`)))
 		if t != "/dev/null" && !strings.HasPrefix(t, "/tmp/") {
 			return msg
 		}
@@ -305,6 +308,8 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 	if !strings.HasPrefix(norm, "/") {
 		norm = "/" + norm
 	}
+	// Sin . ni ..: .rune/../cmd/x.go es cmd/x.go y no pasa por un documento.
+	norm = path.Clean(norm)
 	if strings.HasSuffix(strings.ToLower(norm), "/.rune/stories.json") {
 		return block("Bloqueado por Runeforge: stories.json solo cambia con `rune story mark <id> -pasa=true|false`.")
 	}
@@ -358,8 +363,6 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 	return allow()
 }
 
-// isDeveloper reconoce al subagente desarrollador con o sin el prefijo del
-// plugin (rune:desarrollador).
 // HookConfigs son los archivos donde cada agente declara sus hooks. Un
 // subagente que los cambia se quita las barreras para la corrida siguiente.
 var HookConfigs = []string{".claude/settings.json", ".claude/settings.local.json", ".gemini/settings.json", ".codex/hooks.json"}
@@ -375,6 +378,8 @@ func isHookConfig(lower string) bool {
 	return false
 }
 
+// isDeveloper reconoce al subagente desarrollador con o sin el prefijo del
+// plugin (rune:desarrollador).
 func isDeveloper(agentType string) bool {
 	return agentType == "desarrollador" || strings.HasSuffix(agentType, ":desarrollador")
 }
