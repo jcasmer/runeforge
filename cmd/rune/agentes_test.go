@@ -191,3 +191,27 @@ func mustWriteTestFile(t *testing.T, file, content string) {
 		t.Fatal(err)
 	}
 }
+
+// TestAgentCommand revisa que cada agente reciba el límite de escritura del
+// rol: fuera de los guardias, es la primera barrera.
+func TestAgentCommand(t *testing.T) {
+	cases := []struct {
+		agente, etapa, want string
+	}{
+		{"claude", "desarrollador", "claude -p P --permission-mode acceptEdits"},
+		{"claude", "tech-lead", "claude -p P --permission-mode acceptEdits --disallowedTools Edit,Write,NotebookEdit"},
+		{"claude", "arquitecto", "claude -p P --permission-mode acceptEdits --disallowedTools Edit,NotebookEdit,Bash"},
+		{"codex", "tech-lead", "codex exec --sandbox read-only P"},
+		{"codex", "qa", "codex exec --full-auto P"},
+		{"gemini", "tech-lead", "gemini -p P --approval-mode auto_edit"},
+	}
+	for _, c := range cases {
+		argv, err := agentCommand(c.agente, c.etapa, "P")
+		if err != nil || strings.Join(argv, " ") != c.want {
+			t.Errorf("%s %s: %v %v", c.agente, c.etapa, argv, err)
+		}
+	}
+	if _, err := agentCommand("antigravity", "qa", "P"); err == nil {
+		t.Error("antigravity todavía no tiene adaptador")
+	}
+}

@@ -3,6 +3,7 @@ package hook
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -146,9 +147,18 @@ func patchHeader(line string) (string, bool) {
 	return "", false
 }
 
+// abs resuelve una ruta contra el cwd del evento o, si no viene, contra el
+// directorio del hook, que el agente lanza en el proyecto.
 func abs(cwd, p string) string {
-	if p == "" || filepath.IsAbs(p) || cwd == "" {
+	if p == "" || filepath.IsAbs(p) {
 		return p
+	}
+	if cwd == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return p
+		}
+		cwd = wd
 	}
 	return filepath.Join(cwd, p)
 }

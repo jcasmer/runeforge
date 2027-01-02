@@ -108,6 +108,12 @@ func GuardBashAs(command string, protectedBranches []string, currentBranch strin
 		if isDeveloper(agentType) && writesProtected(seg, args, ".rune/skills/") {
 			return block("Bloqueado por Runeforge: el desarrollador no modifica las skills del proyecto; deciden cómo se prueba y se revisa su trabajo.")
 		}
+		// Va al final para que un archivo protegido explique su propia regla.
+		if spec.RoleEdit(agentType) != spec.EditAll {
+			if d := readOnlyShell(seg, args, agentType); d.Block {
+				return d
+			}
+		}
 	}
 	return allow()
 }
@@ -209,6 +215,53 @@ func redirectTargets(seg string) []string {
 	return targets
 }
 
+// gitWrites son los subcomandos de git que cambian el árbol de trabajo, el
+// índice o la historia.
+var gitWrites = map[string]bool{"add": true, "commit": true, "checkout": true, "switch": true, "reset": true, "restore": true, "apply": true, "am": true, "stash": true, "merge": true, "rebase": true, "cherry-pick": true, "revert": true, "clean": true, "mv": true, "rm": true, "pull": true, "push": true}
+
+// readOnlyShell bloquea que un rol sin Edit (el tech lead, y los roles de
+// documentos, que no tienen Bash con Claude Code) escriba desde la terminal.
+// Con Gemini CLI o Codex el rol tiene terminal aunque su lista tools no la
+// tenga. Puede leer, correr rune y escribir en /tmp o /dev/null.
+func readOnlyShell(seg string, args []string, agentType string) Decision {
+	msg := blockf("Bloqueado por Runeforge: el rol %s no modifica archivos desde la terminal. %s", roleLabel(agentType), roleHint(agentType))
+	for _, target := range redirectTargets(seg) {
+		t := slash(strings.Trim(target, `"'`))
+		if t != "/dev/null" && !strings.HasPrefix(t, "/tmp/") {
+			return msg
+		}
+	}
+	switch {
+	case args[0] == "rune":
+		return allow()
+	case writers[args[0]]:
+		return msg
+	case args[0] == "git" && len(args) > 1 && gitWrites[args[1]]:
+		return msg
+	case args[0] == "sed" || args[0] == "perl":
+		for _, a := range args[1:] {
+			if strings.HasPrefix(a, "-i") {
+				return msg
+			}
+		}
+	}
+	return allow()
+}
+
+func roleLabel(agentType string) string {
+	if i := strings.LastIndex(agentType, ":"); i >= 0 {
+		return agentType[i+1:]
+	}
+	return agentType
+}
+
+func roleHint(agentType string) string {
+	if spec.RoleEdit(agentType) == spec.EditNone {
+		return "Revisa y deja tu veredicto en la respuesta; no corrige."
+	}
+	return "Escribe tus documentos de .rune/ con la herramienta de escritura."
+}
+
 var writers = map[string]bool{"tee": true, "mv": true, "cp": true, "rm": true, "truncate": true, "dd": true, "touch": true, "ln": true}
 
 // writesProtected detecta un comando que escribe en un archivo protegido
@@ -247,6 +300,11 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 		return blockf("Bloqueado por Runeforge: el contenido parece incluir un secreto (%s). Ningún secreto va en el código: léelo de una variable de entorno o de un gestor de secretos.", kind)
 	}
 	norm := slash(file)
+	// Una ruta relativa (.rune/stories.json) se ancla para que las reglas
+	// por sufijo la reconozcan.
+	if !strings.HasPrefix(norm, "/") {
+		norm = "/" + norm
+	}
 	if strings.HasSuffix(strings.ToLower(norm), "/.rune/stories.json") {
 		return block("Bloqueado por Runeforge: stories.json solo cambia con `rune story mark <id> -pasa=true|false`.")
 	}
@@ -268,6 +326,16 @@ func GuardEdit(file, text, root string, p *spec.Project, agentType string) Decis
 	}
 	if agentType != "" && isHookConfig(lower) {
 		return block(hookConfigMsg)
+	}
+	// Lo que puede escribir cada rol, igual a su lista tools: fuera de Claude
+	// Code nadie más la aplica.
+	switch spec.RoleEdit(agentType) {
+	case spec.EditNone:
+		return blockf("Bloqueado por Runeforge: el rol %s no edita archivos. %s", roleLabel(agentType), roleHint(agentType))
+	case spec.EditDocs:
+		if !strings.Contains(lower, "/.rune/") {
+			return blockf("Bloqueado por Runeforge: el rol %s solo escribe sus documentos en .rune/; el código lo cambia el desarrollador.", roleLabel(agentType))
+		}
 	}
 	if strings.HasSuffix(lower, "/.rune/"+fuentesRecord) {
 		return block("Bloqueado por Runeforge: el registro de fuentes declaradas solo cambia con `rune fuentes agregar` o `quitar`, que corre una persona.")

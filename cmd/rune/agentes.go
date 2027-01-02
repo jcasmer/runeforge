@@ -83,13 +83,27 @@ func execAgent(dir string, argv, env []string, stdout, stderr io.Writer) (int, e
 // agentCommand arma la línea de comando para correr un agente sin
 // interacción con el prompt dado. Cada uno trae sus hooks (los de Runeforge)
 // desde su propia configuración: por eso puede editar sin pedir permiso.
-func agentCommand(agente, prompt string) ([]string, error) {
+func agentCommand(agente, etapa, prompt string) ([]string, error) {
+	// Lo que puede escribir el rol, igual a su lista tools. Lanzado con -p, el
+	// rol es la sesión principal y su encabezado no aplica: se pasa aquí.
+	// Los guardias lo aplican de nuevo con RUNE_ROL, con cualquier agente.
+	scope := spec.RoleEdit(etapa)
 	switch agente {
 	case "claude":
-		return []string{"claude", "-p", prompt, "--permission-mode", "acceptEdits"}, nil
+		argv := []string{"claude", "-p", prompt, "--permission-mode", "acceptEdits"}
+		switch scope {
+		case spec.EditNone:
+			argv = append(argv, "--disallowedTools", "Edit,Write,NotebookEdit")
+		case spec.EditDocs:
+			argv = append(argv, "--disallowedTools", "Edit,NotebookEdit,Bash")
+		}
+		return argv, nil
 	case "gemini":
 		return []string{"gemini", "-p", prompt, "--approval-mode", "auto_edit"}, nil
 	case "codex":
+		if scope == spec.EditNone {
+			return []string{"codex", "exec", "--sandbox", "read-only", prompt}, nil
+		}
 		return []string{"codex", "exec", "--full-auto", prompt}, nil
 	}
 	return nil, fmt.Errorf("todavía no hay adaptador para %s", agente)
@@ -247,7 +261,7 @@ func agentRun(args []string, stdout, stderr io.Writer, launch agentLauncher) int
 	if err != nil {
 		return fail(err)
 	}
-	argv, err := agentCommand(agente, prompt)
+	argv, err := agentCommand(agente, etapa, prompt)
 	if err != nil {
 		return fail(err)
 	}

@@ -2,6 +2,7 @@ package hook
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,6 +46,22 @@ func TestRunFormats(t *testing.T) {
 		{"gemini: otra herramienta", "guard-edit", FormatGemini, "", map[string]any{
 			"tool_name": "read_file", "tool_input": map[string]any{"file_path": filepath.Join(root, ".rune", "stories.json")},
 		}, 0, ""},
+		{"gemini: el tech lead escribe código", "guard-edit", FormatGemini, "tech-lead", map[string]any{
+			"tool_name":  "write_file",
+			"tool_input": map[string]any{"file_path": filepath.Join(sub, "pago.go"), "content": "package pago"},
+		}, 2, "el rol tech-lead no edita archivos"},
+		{"gemini: el arquitecto escribe su documento", "guard-edit", FormatGemini, "arquitecto", map[string]any{
+			"tool_name": "write_file", "cwd": root,
+			"tool_input": map[string]any{"file_path": ".rune/architecture.md", "content": "# Arquitectura"},
+		}, 0, ""},
+		{"gemini: el arquitecto escribe código", "guard-edit", FormatGemini, "arquitecto", map[string]any{
+			"tool_name":  "replace",
+			"tool_input": map[string]any{"file_path": filepath.Join(sub, "pago.go"), "new_string": "x"},
+		}, 2, "solo escribe sus documentos en .rune/"},
+		{"gemini: el tech lead escribe desde la terminal", "guard-bash", FormatGemini, "tech-lead", map[string]any{
+			"tool_name": "run_shell_command", "cwd": root,
+			"tool_input": map[string]any{"command": "git diff main > revision.txt"},
+		}, 2, "no modifica archivos desde la terminal"},
 		// Codex
 		{"codex: merge", "guard-bash", FormatCodex, "", map[string]any{
 			"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": sub,
@@ -53,6 +70,22 @@ func TestRunFormats(t *testing.T) {
 		{"codex: parche que toca stories.json", "guard-edit", FormatCodex, "", map[string]any{
 			"tool_name": "apply_patch", "cwd": root,
 			"tool_input": map[string]any{"command": patch("*** Update File: internal/pago/pago.go", "+package pago", "*** Update File: .rune/stories.json", "+{}")},
+		}, 2, "stories.json"},
+		{"codex: el tech lead aplica un parche", "guard-edit", FormatCodex, "tech-lead", map[string]any{
+			"tool_name": "apply_patch", "cwd": root,
+			"tool_input": map[string]any{"command": patch("*** Update File: internal/pago/pago.go", "+package pago")},
+		}, 2, "el rol tech-lead no edita archivos"},
+		{"codex: el tech lead lee el diff", "guard-bash", FormatCodex, "tech-lead", map[string]any{
+			"tool_name": "Bash", "cwd": root,
+			"tool_input": map[string]any{"command": "git diff main...HEAD | head -200"},
+		}, 0, ""},
+		{"codex: el analista hace commit", "guard-bash", FormatCodex, "analista", map[string]any{
+			"tool_name": "Bash", "cwd": root,
+			"tool_input": map[string]any{"command": "git add -A && git commit -m x"},
+		}, 2, "no modifica archivos desde la terminal"},
+		{"codex: el tech lead sin cwd escribe stories.json", "guard-edit", FormatCodex, "tech-lead", map[string]any{
+			"tool_name":  "apply_patch",
+			"tool_input": map[string]any{"command": patch("*** Update File: .rune/stories.json", "+{}")},
 		}, 2, "stories.json"},
 		{"codex: el subagente edita project.yaml", "guard-edit", FormatCodex, "desarrollador", map[string]any{
 			"tool_name": "apply_patch", "cwd": root,
@@ -106,7 +139,8 @@ func TestPatchEdits(t *testing.T) {
 	if len(got) != 4 || got[0].Path != "a.go" || got[0].Text != "nuevo\notro" || got[1].Path != "b.go" || got[3].Path != "d.go" || got[3].Text != "" {
 		t.Fatalf("%+v", got)
 	}
-	if abs("/p", "/x") != "/x" || abs("", "x") != "x" || abs("/p", "") != "" {
+	wd, _ := os.Getwd()
+	if abs("/p", "/x") != "/x" || abs("", "x") != filepath.Join(wd, "x") || abs("/p", "") != "" {
 		t.Fatal("abs")
 	}
 }
