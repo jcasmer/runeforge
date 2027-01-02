@@ -168,3 +168,51 @@ func TestDomainTemplate(t *testing.T) {
 		t.Fatalf("plantilla de dominio: %+v %v", d, errs)
 	}
 }
+
+// TestReviewRetry revisa la red de seguridad de la revisión: si la primera
+// sesión termina sin veredicto, o falla, el workflow la intenta una vez más.
+// Vale para la revisión de este repo y para la plantilla que copia rune init.
+func TestReviewRetry(t *testing.T) {
+	for _, path := range []string{".github/workflows/revision.yml", "templates/github/workflows/rune-revision.yml"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		first, rest, ok := strings.Cut(text, "id: reintento")
+		if !ok {
+			t.Errorf("%s: falta el reintento", path)
+			continue
+		}
+		if !strings.Contains(first, "id: claude\n        if: steps.cred.outputs.ok == 'true'\n        continue-on-error: true") {
+			t.Errorf("%s: el primer intento no puede cortar el job", path)
+		}
+		if !strings.Contains(rest[:300], "hashFiles('rune-review.md') == ''") {
+			t.Errorf("%s: el reintento corre solo si no hay veredicto", path)
+		}
+		if strings.Count(text, "anthropics/claude-code-action") != 2 {
+			t.Errorf("%s: un intento y un solo reintento", path)
+		}
+		if !strings.Contains(text, "steps.reintento.outputs.execution_file") {
+			t.Errorf("%s: el artefacto guarda también la sesión del reintento", path)
+		}
+		if !strings.Contains(text, "run: rune review check rune-review.md") {
+			t.Errorf("%s: el veredicto lo decide rune review check", path)
+		}
+	}
+}
+
+// TestFlowSkillsForeground revisa que los flujos que delegan en subagentes
+// pidan esperarlos: un subagente en segundo plano deja a un workflow sin
+// resultado, porque nadie retoma la sesión.
+func TestFlowSkillsForeground(t *testing.T) {
+	for _, name := range []string{"feature", "historia", "epica", "revisar-pr"} {
+		data, err := os.ReadFile("skills/" + name + "/SKILL.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "run_in_background: false") {
+			t.Errorf("%s: falta la regla de correr los subagentes en primer plano", name)
+		}
+	}
+}

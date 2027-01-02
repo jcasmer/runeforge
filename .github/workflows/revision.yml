@@ -66,9 +66,28 @@ jobs:
           BODY: ${{ github.event.pull_request.body }}
         run: printf '# %s\n\n%s\n' "$TITLE" "$BODY" > rune-pr.md
 
+      # Si esta sesión falla, el job sigue: el reintento y el paso Veredicto
+      # deciden. Sin rune-review.md válido, el check no pasa.
       - uses: anthropics/claude-code-action@v1
         id: claude
         if: steps.cred.outputs.ok == 'true'
+        continue-on-error: true
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          plugin_marketplaces: "https://github.com/${{ github.repository }}.git"
+          plugins: "rune@runeforge"
+          prompt: "/rune:revisar-pr ${{ github.event.pull_request.base.ref }} rune-review.md"
+          claude_args: >-
+            --max-turns 80
+            --allowedTools "Read,Grep,Glob,Write,Agent,Task,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(rune review check:*)"
+
+      # Si la primera sesión termina sin veredicto, se intenta una vez más.
+      # Pasa cuando el agente cierra su turno antes de escribir el archivo;
+      # la segunda corrida parte de cero, con el mismo diff.
+      - uses: anthropics/claude-code-action@v1
+        id: reintento
+        if: steps.cred.outputs.ok == 'true' && steps.claude.outputs.execution_file != '' && hashFiles('rune-review.md') == ''
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -87,7 +106,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sesion-revision
-          path: ${{ steps.claude.outputs.execution_file }}
+          # Las dos sesiones: la primera y el reintento.
+          path: |
+            ${{ steps.claude.outputs.execution_file }}
+            ${{ steps.reintento.outputs.execution_file }}
           retention-days: 7
 
       - name: Publicar la revisión
@@ -95,15 +117,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EXECUTION: ${{ steps.claude.outputs.execution_file }}
+          OUTCOME: ${{ steps.claude.outcome }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           if [ ! -f rune-review.md ]; then
-            if [ -z "$EXECUTION" ]; then
+            if [ -z "$EXECUTION" ] && [ "$OUTCOME" = "failure" ]; then
+              msg="La revisión del tech lead falló antes de empezar: mira el log del paso de Claude en esta corrida."
+            elif [ -z "$EXECUTION" ]; then
               # La Action solo corre si este workflow es idéntico al de main:
               # un PR no puede cambiar ni apagar su propia revisión.
               msg="La revisión del tech lead no corrió: este PR modifica el workflow de revisión, y la Action solo corre con la versión de \`main\`. Revisa a mano los cambios en \`.github/workflows/\`; el nuevo workflow se prueba en el PR siguiente."
             else
-              msg="La revisión del tech lead no terminó: no produjo \`rune-review.md\`. La sesión del agente quedó como artefacto \`sesion-revision\` de esta corrida (7 días)."
+              msg="La revisión del tech lead no terminó: no produjo \`rune-review.md\` ni en el reintento. Las dos sesiones del agente quedaron como artefacto \`sesion-revision\` de esta corrida (7 días)."
             fi
             gh pr comment "$PR" --body "$msg"
             exit 1

@@ -30,5 +30,6 @@ Revisa el pull request de la rama actual contra la rama base `$0` y escribe el r
 - La sección `## Veredicto` lleva una sola línea: `Aprobada` o `Con hallazgos bloqueantes`. Ese texto decide si el PR puede entrar.
 - No modifiques archivos del repositorio. Solo escribes el archivo de salida.
 - No publiques nada en GitHub: el workflow publica el archivo.
+- Cada subagente corre en primer plano: al delegar, espera su resultado en la misma vuelta (con la herramienta Agent, `run_in_background: false`). Nunca termines tu turno esperando que un subagente avise: en un workflow de GitHub no hay nadie que te retome, y la sesión se cierra sin resultado.
 - Corres sin nadie al otro lado: no hagas preguntas ni termines sin escribir el archivo de salida. Si no puedes completar la revisión (el subagente falla, falta contexto, el diff no se puede leer), escribe igual el archivo con el veredicto `Con hallazgos bloqueantes` y un hallazgo que diga qué impidió revisar.
 - Un hallazgo es bloqueante si rompe un criterio, una regla de `AGENTS.md`, la arquitectura o la seguridad. El estilo es sugerencia.
